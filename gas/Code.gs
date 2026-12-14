@@ -12,7 +12,7 @@
  */
 
 const DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
-const DEFAULT_HUSBAND_FOLDER_ID = '1hRxYNzW0IKpsV-qO2sM-cgs3mYxx83QC'; // 初期値（アプリ設定画面からいつでも変更可）
+const DEFAULT_SHARED_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1'; // 共有「レシピ集」フォルダ
 const IMPORT_LEDGER_FILENAME = '_imported_docs.json';
 const INDEX_CACHE_FILENAME = '_index.json';
 const COUPLE_FOLDERS_PROP = 'COUPLE_FOLDERS_JSON';
@@ -247,8 +247,8 @@ function getCoupleFoldersConfig_() {
       if (Array.isArray(parsed) && parsed.length > 0) {
         return parsed.map(function (item, idx) {
           return {
-            key: item.key || (idx === 0 ? 'husband' : 'wife'),
-            label: String(item.label || (idx === 0 ? '夫' : '嫁')).trim(),
+            key: item.key || (idx === 0 ? 'shared' : 'extra'),
+            label: String(item.label || (idx === 0 ? '共有（レシピ集）' : '追加フォルダ')).trim(),
             folderId: extractFolderId_(item.folderId || item.folderUrl || '')
           };
         });
@@ -258,8 +258,8 @@ function getCoupleFoldersConfig_() {
     }
   }
   return [
-    { key: 'husband', label: '夫', folderId: DEFAULT_HUSBAND_FOLDER_ID },
-    { key: 'wife', label: '嫁', folderId: '' }
+    { key: 'shared', label: '共有（レシピ集）', folderId: DEFAULT_SHARED_FOLDER_ID },
+    { key: 'extra', label: '追加フォルダ', folderId: '' }
   ];
 }
 
@@ -269,10 +269,10 @@ function saveCoupleFoldersConfig_(inputList) {
   }
 
   const normalized = inputList.slice(0, 4).map(function (item, idx) {
-    const label = String((item && item.label) || (idx === 0 ? '夫' : '嫁')).trim() || (idx === 0 ? '夫' : '嫁');
+    const label = String((item && item.label) || (idx === 0 ? '共有（レシピ集）' : '追加フォルダ')).trim() || (idx === 0 ? '共有（レシピ集）' : '追加フォルダ');
     const folderId = extractFolderId_((item && (item.folderId || item.folderUrl)) || '');
     return {
-      key: (item && item.key) || (idx === 0 ? 'husband' : 'wife'),
+      key: (item && item.key) || (idx === 0 ? 'shared' : 'extra'),
       label: label,
       folderId: folderId
     };
@@ -651,7 +651,33 @@ function saveImportLedger_(dataFolder, ledger) {
 }
 
 /**
- * 夫婦それぞれの指定フォルダ内のGoogleドキュメント（＋同フォルダの料理画像）を自動取り込み
+ * 登録者（author）を自動判定：
+ * - 共有フォルダ（ラベルに「共有」「レシピ集」「追加」を含む）の場合はドキュメント作成者から「夫 / 嫁（または作成者名）」を判定
+ * - 個別フォルダ（例: 夫 / 嫁）の場合はそのフォルダラベルを採用
+ */
+function resolveAutoAuthor_(file, folderAuthorLabel) {
+  const label = String(folderAuthorLabel || '').trim();
+  const isSharedLabel = !label || /共有|レシピ集|追加|メイン/.test(label);
+  if (!isSharedLabel) return label;
+
+  try {
+    const owner = file.getOwner();
+    if (owner) {
+      const ownerEmail = (owner.getEmail() || '').toLowerCase();
+      const myEmail = (Session.getEffectiveUser().getEmail() || '').toLowerCase();
+      if (ownerEmail && myEmail && ownerEmail === myEmail) {
+        return '夫';
+      }
+      return owner.getName() || '嫁';
+    }
+  } catch (err) {
+    // 取得失敗時は空文字
+  }
+  return '';
+}
+
+/**
+ * 指定フォルダ内のGoogleドキュメント・Markdown/テキスト（＋同フォルダの料理画像）を自動取り込み
  */
 function syncFromDriveDocs_() {
   const dataFolder = getOrCreateDataFolder_();
@@ -666,7 +692,7 @@ function syncFromDriveDocs_() {
   resolvedFolders.forEach(function (entry) {
     if (!entry.folder) {
       if (entry.folderId && entry.error) {
-        errors.push('[' + entry.label + 'のフォルダ] ' + entry.error);
+        errors.push('[' + entry.label + '] ' + entry.error);
       }
       return;
     }
@@ -674,29 +700,39 @@ function syncFromDriveDocs_() {
     // 同じフォルダ内の画像ファイルを収集（料理写真自動紐付け用）
     const folderImages = collectImagesInFolder_(entry.folder);
 
-    const it = entry.folder.getFilesByType(MimeType.GOOGLE_DOCS);
-    while (it.hasNext()) {
-      const file = it.next();
+    const files = entry.folder.getFiles();
+    while (files.hasNext()) {
+      const file = files.next();
       if (file.isTrashed()) continue;
+      const mime = file.getMimeType() || '';
+      const name = file.getName() || '';
+      const isGoogleDoc = (mime === MimeType.GOOGLE_DOCS);
+      const isTextDoc = (!isGoogleDoc && (mime === 'text/plain' || mime === 'text/markdown' || /\.(md|txt)$/i.test(name)));
+      if (!isGoogleDoc && !isTextDoc) continue;
+
       const docId = file.getId();
       if (seenDocIds[docId]) continue;
       seenDocIds[docId] = true;
 
       const lastUpdated = file.getLastUpdated().getTime();
       const record = ledger[docId];
+      const resolvedAuthor = resolveAutoAuthor_(file, entry.label);
 
-      // すでに同じ更新日時＆同じ登録者ラベルで取り込み済みならスキップ
-      if (record && record.lastUpdated === lastUpdated && record.authorLabel === entry.label) {
+      // すでに同じ更新日時で取り込み済みならスキップ
+      if (record && record.lastUpdated === lastUpdated) {
         continue;
       }
 
       try {
-        const importedIds = importSingleGoogleDoc_(file, dataFolder, record, entry.label, folderImages);
+        const importedIds = isGoogleDoc
+          ? importSingleGoogleDoc_(file, dataFolder, record, resolvedAuthor, folderImages)
+          : importSingleTextFile_(file, dataFolder, record, resolvedAuthor, folderImages);
+
         if (importedIds.length > 0) {
           ledger[docId] = {
             lastUpdated: lastUpdated,
-            authorLabel: entry.label,
-            title: file.getName(),
+            authorLabel: resolvedAuthor,
+            title: name,
             recipeIds: importedIds,
             importedAt: new Date().toISOString()
           };
@@ -704,8 +740,8 @@ function syncFromDriveDocs_() {
           syncedCount += importedIds.length;
         }
       } catch (err) {
-        errors.push('[' + entry.label + '] ' + file.getName() + ': ' + err.message);
-        Logger.log('ドキュメント取り込みエラー (' + file.getName() + '): ' + err.message);
+        errors.push('[' + entry.label + '] ' + name + ': ' + err.message);
+        Logger.log('取り込みエラー (' + name + '): ' + err.message);
       }
     }
   });
@@ -715,6 +751,138 @@ function syncFromDriveDocs_() {
   }
 
   return { syncedCount: syncedCount, errors: errors };
+}
+
+/**
+ * フォルダ内のMarkdown / テキストファイル（.md / .txt）を解析して保存
+ */
+function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderImages) {
+  const docId = file.getId();
+  const docUrl = file.getUrl();
+  const docName = file.getName().replace(/\.(md|txt)$/i, '');
+  const docCreatedMs = file.getDateCreated().getTime();
+  const rawText = file.getBlob().getDataAsString('UTF-8');
+
+  const parsedRecipes = parsePlainTextRecipes_(rawText, docName);
+  if (parsedRecipes.length === 0) return [];
+
+  const savedIds = [];
+  const prevIds = (prevRecord && prevRecord.recipeIds) || [];
+
+  parsedRecipes.forEach(function (parsed, idx) {
+    const recipeId = prevIds[idx] || ('doc-' + docId.substring(0, 12) + (idx > 0 ? ('-' + (idx + 1)) : ''));
+    const existingFile = findFileInFolder_(dataFolder, recipeId + '.json');
+    let existing = null;
+    if (existingFile) {
+      try { existing = JSON.parse(existingFile.getBlob().getDataAsString('UTF-8')); } catch (err) { existing = null; }
+    }
+
+    let photoUrl = (existing && existing.photoUrl) || '';
+    let photoFileId = (existing && existing.photoFileId) || '';
+
+    if (!photoFileId && folderImages && folderImages.length > 0) {
+      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs);
+      if (matchedFile) {
+        try {
+          const blob = matchedFile.getBlob();
+          const mime = blob.getContentType() || 'image/jpeg';
+          const ext = mime.indexOf('png') !== -1 ? 'png' : 'jpg';
+          const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
+          photoUrl = imgResult.photoUrl;
+          photoFileId = imgResult.photoFileId;
+        } catch (err) {
+          Logger.log('フォルダ画像コピー失敗: ' + err.message);
+        }
+      }
+    }
+
+    const merged = normalizeRecipe_({
+      id: recipeId,
+      title: parsed.title,
+      category: parsed.category || guessCategory_(parsed.title, parsed.tags),
+      cookTime: parsed.cookTime || '15分',
+      servings: parsed.servings || '2人分',
+      emoji: parsed.emoji || guessEmoji_(parsed.category || guessCategory_(parsed.title, parsed.tags)),
+      tags: parsed.tags && parsed.tags.length > 0 ? parsed.tags : extractAutoTags_(parsed.title, parsed.ingredients),
+      ingredients: parsed.ingredients,
+      steps: parsed.steps,
+      rating: existing ? existing.rating : (parsed.rating || 5),
+      isFavorite: existing ? existing.isFavorite : false,
+      memo: (existing && existing.memo) ? existing.memo : (parsed.memo || ''),
+      source: parsed.source || 'Gemini',
+      author: parsed.author || autoAuthor || '',
+      sourceDocId: docId,
+      sourceDocUrl: docUrl,
+      photoUrl: photoUrl,
+      photoFileId: photoFileId,
+      savedAt: (existing && existing.savedAt) || Utilities.formatDate(file.getDateCreated(), Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy/MM/dd')
+    }, existing);
+
+    const filename = merged.id + '.json';
+    const jsonText = JSON.stringify(merged, null, 2);
+    if (existingFile) existingFile.setContent(jsonText);
+    else dataFolder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
+
+    savedIds.push(merged.id);
+  });
+
+  return savedIds;
+}
+
+function parsePlainTextRecipes_(rawText, fallbackTitle) {
+  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+  const current = createEmptyParsed_(cleanRecipeTitle_(fallbackTitle));
+  let mode = 'meta';
+
+  lines.forEach(function (line) {
+    if (/^[-ー=＝_*＊]{3,}$/.test(line) || /^\|[\s:-]+\|/.test(line)) return;
+    const secClean = line.replace(/^[#＃\s・●■◆【\[]+/, '').replace(/[】\]：:\s]+$/, '');
+    if (/^(材料|食材|用意するもの)/.test(secClean) && line.length <= 24) { mode = 'ingredients'; return; }
+    if (/^(作り方|手順|調理手順|つくり方)/.test(secClean) && line.length <= 24) { mode = 'steps'; return; }
+    if (/^(メモ|ポイント|コツ|感想)/.test(secClean) && line.length <= 24) { mode = 'memo'; return; }
+
+    if (/^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(line) || /^#\s+/.test(line)) {
+      const cleaned = cleanRecipeTitle_(line);
+      if (cleaned) current.title = cleaned;
+      return;
+    }
+
+    const meta = line.match(/^(?:[-・*•]\s*)?(カテゴリ|カテゴリー|調理時間|時間|人数|絵文字|評価|星|タグ|出典|ソース|登録者|作成者|メモ|感想|ポイント)\s*[:：]\s*(.+)$/);
+    if (meta) {
+      const k = meta[1], v = meta[2].trim();
+      if (k === 'カテゴリ' || k === 'カテゴリー') { if (VALID_CATEGORIES.indexOf(v) !== -1) current.category = v; }
+      else if (k === '調理時間' || k === '時間') current.cookTime = v;
+      else if (k === '人数') current.servings = v;
+      else if (k === '絵文字') current.emoji = v;
+      else if (k === '評価' || k === '星') { const m = v.match(/[1-5]/); if (m) current.rating = Number(m[0]); }
+      else if (k === 'タグ') current.tags = v.split(/[、,，\s#＃]+/).filter(Boolean);
+      else if (k === '出典' || k === 'ソース') current.source = v;
+      else if (k === '登録者' || k === '作成者') current.author = v;
+      else if (k === 'メモ' || k === '感想' || k === 'ポイント') current.memo = current.memo ? (current.memo + '\n' + v) : v;
+      return;
+    }
+
+    if (line.indexOf('|') === 0 && line.lastIndexOf('|') === line.length - 1) {
+      const cols = line.slice(1, -1).split('|').map(function (c) { return c.trim(); });
+      if (cols.length >= 2 && cols[0] && !/^(材料|食材)$/.test(cols[0])) {
+        current.ingredients.push({ name: cols[0], amount: cols[1] || '適量' });
+      }
+      return;
+    }
+
+    if (mode === 'ingredients') {
+      const ing = parseIngredientLine_(line);
+      if (ing) current.ingredients.push(ing);
+    } else if (mode === 'steps') {
+      const step = line.replace(/^(?:ステップ|Step|STEP)?\s*\d+[\.\)）:：\s]+/, '').trim();
+      if (step) current.steps.push(step);
+    } else if (mode === 'memo') {
+      current.memo = current.memo ? (current.memo + '\n' + line) : line;
+    }
+  });
+
+  if (current.ingredients.length === 0 && current.steps.length === 0) return [];
+  return [current];
 }
 
 /**
