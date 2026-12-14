@@ -153,12 +153,6 @@
           <!-- カテゴリチップ -->
           <div id="category-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
 
-          <!-- 登録者フィルタ -->
-          <div id="author-chips-wrap" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <span class="text-[11px] font-bold text-stone-400 shrink-0 mr-1">登録者:</span>
-            <div id="author-chips" class="flex items-center gap-1.5"></div>
-          </div>
-
           <!-- 件数 & 手入力追加 -->
           <div class="flex items-center justify-between text-xs text-stone-500 px-0.5">
             <span id="recipe-count-label">0件のレシピ</span>
@@ -219,7 +213,7 @@
                   <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
                   <span class="text-xs font-bold text-stone-800">「同期」1タップで自動登録</span>
                 </div>
-                <p class="text-xs text-stone-600 leading-relaxed">右上の<strong>「↻ 同期」</strong>を押すと、作成者（夫／嫁）も自動判定してキレイに登録されます！</p>
+                <p class="text-xs text-stone-600 leading-relaxed">右上の<strong>「↻ 同期」</strong>を押すと自動でレシピ帳にキレイに並びます！</p>
               </div>
             </div>
 
@@ -364,13 +358,9 @@
             <label class="block text-xs font-bold text-stone-600 mb-1">調理時間</label>
             <input id="save-cookTime" type="text" placeholder="15分" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
           </div>
-          <div>
+          <div class="col-span-2">
             <label class="block text-xs font-bold text-stone-600 mb-1">出典</label>
             <input id="save-source" type="text" placeholder="Gemini / クックパッド / チラシ" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-stone-600 mb-1">登録者</label>
-            <input id="save-author" type="text" placeholder="例：夫 / 嫁" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
           </div>
         </div>
 
@@ -433,7 +423,6 @@
               <span id="detail-cookTime" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
               <span id="detail-servings" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
               <span id="detail-source" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold"></span>
-              <span id="detail-author" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold"></span>
             </div>
 
             <h2 id="detail-title" class="text-xl font-bold text-stone-800 leading-snug"></h2>
@@ -571,7 +560,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.4（共有「レシピ集」＆スキル対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.5（シンプル表示・レシピ集対応）</p>
       </div>
     </div>
   </div>
@@ -1027,16 +1016,9 @@
       switchTabHighlightOnly();
     }
 
-    function selectAuthor(author) {
-      state.selectedAuthor = author;
-      renderAuthorChips();
-      renderRecipeGrid();
-    }
-
     function resetFilters() {
       clearSearch();
       state.selectedCategory = 'すべて';
-      state.selectedAuthor = '全員';
       renderAll();
     }
 
@@ -1044,10 +1026,9 @@
       return state.recipes.filter(r => {
         if (state.selectedCategory === 'お気に入り' && !r.isFavorite) return false;
         if (state.selectedCategory !== 'すべて' && state.selectedCategory !== 'お気に入り' && r.category !== state.selectedCategory) return false;
-        if (state.selectedAuthor !== '全員' && (r.author || '未設定') !== state.selectedAuthor) return false;
         if (state.searchQuery) {
           const haystack = [
-            r.title, r.category, r.memo, r.source, r.author,
+            r.title, r.category, r.memo, r.source,
             ...(r.tags || []),
             ...(r.ingredients || []).map(i => `${i.name} ${i.amount}`)
           ].join(' ').toLowerCase();
@@ -1059,7 +1040,6 @@
 
     function renderAll() {
       renderCategoryChips();
-      renderAuthorChips();
       renderRecipeGrid();
       switchTabHighlightOnly();
     }
@@ -1094,24 +1074,6 @@
           ? 'bg-orange-500 text-white shadow-sm border-orange-500'
           : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50';
         return `<button type="button" onclick="selectCategory('${cat}')" class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border transition active:scale-95 ${cls}">${label}</button>`;
-      }).join('');
-    }
-
-    function renderAuthorChips() {
-      const authors = Array.from(new Set(state.recipes.map(r => (r.author || '').trim()).filter(Boolean)));
-      const wrap = document.getElementById('author-chips-wrap');
-      const container = document.getElementById('author-chips');
-      if (authors.length <= 1) {
-        wrap.classList.add('hidden');
-        state.selectedAuthor = '全員';
-        return;
-      }
-      wrap.classList.remove('hidden');
-      const items = ['全員', ...authors];
-      container.innerHTML = items.map(a => {
-        const active = state.selectedAuthor === a;
-        const cls = active ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-stone-600 border-stone-200';
-        return `<button type="button" onclick="selectAuthor('${escapeJs(a)}')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${cls}">${escapeHtml(a)}</button>`;
       }).join('');
     }
 
@@ -1159,7 +1121,6 @@
               <div>
                 <div class="flex items-center justify-between gap-1 mb-0.5">
                   <span class="text-[10px] font-bold text-orange-600">${escapeHtml(r.category || '主菜')}</span>
-                  ${r.author ? `<span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">${escapeHtml(r.author)}</span>` : ''}
                 </div>
                 <h3 class="text-xs md:text-sm font-bold text-stone-800 leading-snug line-clamp-2">${escapeHtml(r.title)}</h3>
               </div>
@@ -1345,7 +1306,6 @@
       document.getElementById('save-cookTime').value = r.cookTime || '15分';
       document.getElementById('save-servings').value = r.servings || '2人分';
       document.getElementById('save-source').value = r.source || 'Gemini';
-      document.getElementById('save-author').value = r.author || '';
       document.getElementById('save-memo').value = r.memo || '';
       document.getElementById('save-tags').value = (r.tags || []).join(', ');
       document.getElementById('save-ingredients').value = (r.ingredients || []).map(i => `${i.name}: ${i.amount}`).join('\n');
@@ -1429,7 +1389,6 @@
         isFavorite: existing ? existing.isFavorite : false,
         memo: document.getElementById('save-memo').value.trim(),
         source: document.getElementById('save-source').value.trim() || 'Gemini',
-        author: document.getElementById('save-author').value.trim(),
         savedAt: (existing && existing.savedAt) || today,
         photoUrl: state.saveKeepExistingPhoto ? state.saveExistingPhotoUrl : '',
         photoFileId: state.saveKeepExistingPhoto ? state.saveExistingPhotoFileId : ''
@@ -1509,10 +1468,6 @@
       document.getElementById('detail-cookTime').textContent = `⏱ ${r.cookTime || '15分'}`;
       document.getElementById('detail-servings').textContent = `👥 ${r.servings || '2人分'}`;
       document.getElementById('detail-source').textContent = r.source || 'Gemini';
-
-      const authorEl = document.getElementById('detail-author');
-      if (r.author) { authorEl.textContent = `登録: ${r.author}`; authorEl.classList.remove('hidden'); }
-      else { authorEl.classList.add('hidden'); }
 
       document.getElementById('detail-title').textContent = r.title;
       document.getElementById('detail-savedAt').textContent = r.savedAt ? `保存日: ${r.savedAt}` : '';

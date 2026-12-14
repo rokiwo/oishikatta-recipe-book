@@ -75,9 +75,20 @@ function scheduledAutoSync() {
 }
 
 /**
- * GASエディタから手動で取り込みテストを行いたいときに実行する関数
+ * 【権限許可＆取り込みテスト】GASエディタから1回実行するとGoogleドキュメント権限の許可画面が出ます。
  */
 function testManualSync() {
+  // try/catch の外で DocumentApp に触れ、未承認時にGASの権限許可ダイアログを確実に表示させる
+  const folders = getResolvedWatchFolders_();
+  for (let i = 0; i < folders.length; i++) {
+    if (!folders[i].folder) continue;
+    const it = folders[i].folder.getFilesByType(MimeType.GOOGLE_DOCS);
+    if (it.hasNext()) {
+      const firstDoc = it.next();
+      DocumentApp.openById(firstDoc.getId()).getName();
+      break;
+    }
+  }
   const result = syncFromDriveDocs_();
   Logger.log(JSON.stringify(result, null, 2));
 }
@@ -651,32 +662,6 @@ function saveImportLedger_(dataFolder, ledger) {
 }
 
 /**
- * 登録者（author）を自動判定：
- * - 共有フォルダ（ラベルに「共有」「レシピ集」「追加」を含む）の場合はドキュメント作成者から「夫 / 嫁（または作成者名）」を判定
- * - 個別フォルダ（例: 夫 / 嫁）の場合はそのフォルダラベルを採用
- */
-function resolveAutoAuthor_(file, folderAuthorLabel) {
-  const label = String(folderAuthorLabel || '').trim();
-  const isSharedLabel = !label || /共有|レシピ集|追加|メイン/.test(label);
-  if (!isSharedLabel) return label;
-
-  try {
-    const owner = file.getOwner();
-    if (owner) {
-      const ownerEmail = (owner.getEmail() || '').toLowerCase();
-      const myEmail = (Session.getEffectiveUser().getEmail() || '').toLowerCase();
-      if (ownerEmail && myEmail && ownerEmail === myEmail) {
-        return '夫';
-      }
-      return owner.getName() || '嫁';
-    }
-  } catch (err) {
-    // 取得失敗時は空文字
-  }
-  return '';
-}
-
-/**
  * 指定フォルダ内のGoogleドキュメント・Markdown/テキスト（＋同フォルダの料理画像）を自動取り込み
  */
 function syncFromDriveDocs_() {
@@ -716,7 +701,6 @@ function syncFromDriveDocs_() {
 
       const lastUpdated = file.getLastUpdated().getTime();
       const record = ledger[docId];
-      const resolvedAuthor = resolveAutoAuthor_(file, entry.label);
 
       // すでに同じ更新日時で取り込み済みならスキップ
       if (record && record.lastUpdated === lastUpdated) {
@@ -725,13 +709,12 @@ function syncFromDriveDocs_() {
 
       try {
         const importedIds = isGoogleDoc
-          ? importSingleGoogleDoc_(file, dataFolder, record, resolvedAuthor, folderImages)
-          : importSingleTextFile_(file, dataFolder, record, resolvedAuthor, folderImages);
+          ? importSingleGoogleDoc_(file, dataFolder, record, '', folderImages)
+          : importSingleTextFile_(file, dataFolder, record, '', folderImages);
 
         if (importedIds.length > 0) {
           ledger[docId] = {
             lastUpdated: lastUpdated,
-            authorLabel: resolvedAuthor,
             title: name,
             recipeIds: importedIds,
             importedAt: new Date().toISOString()
