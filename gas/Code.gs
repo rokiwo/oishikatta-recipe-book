@@ -14,6 +14,7 @@
 const DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
 const DEFAULT_WATCH_FOLDER_NAME = '04_レシピ・料理';
 const IMPORT_LEDGER_FILENAME = '_imported_docs.json';
+const INDEX_CACHE_FILENAME = '_index.json';
 const VALID_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
 
 // ============================================================
@@ -261,7 +262,9 @@ function getWatchFolders_() {
 
 function buildListResponse_(syncResult) {
   const dataFolder = getOrCreateDataFolder_();
-  const recipes = loadAllRecipes_(dataFolder);
+  // 新規取り込みがあった場合のみ全ファイル再構築、通常は _index.json 1ファイル読込で高速返却
+  const forceRebuild = Boolean(syncResult && syncResult.syncedCount > 0);
+  const recipes = loadAllRecipes_(dataFolder, forceRebuild);
   const watchFolders = getWatchFolders_();
 
   return {
@@ -277,14 +280,32 @@ function buildListResponse_(syncResult) {
   };
 }
 
-function loadAllRecipes_(folder) {
+function loadAllRecipes_(folder, forceRebuild) {
+  if (!forceRebuild) {
+    const indexFile = findFileInFolder_(folder, INDEX_CACHE_FILENAME);
+    if (indexFile) {
+      try {
+        const cached = JSON.parse(indexFile.getBlob().getDataAsString('UTF-8'));
+        if (Array.isArray(cached)) {
+          return cached;
+        }
+      } catch (err) {
+        Logger.log('_index.json 読込失敗のため再構築します: ' + err.message);
+      }
+    }
+  }
+
+  return rebuildIndexCache_(folder);
+}
+
+function rebuildIndexCache_(folder) {
   const files = folder.getFiles();
   const entries = [];
 
   while (files.hasNext()) {
     const file = files.next();
     const name = file.getName();
-    if (!name.endsWith('.json') || name === IMPORT_LEDGER_FILENAME) continue;
+    if (!name.endsWith('.json') || name === IMPORT_LEDGER_FILENAME || name === INDEX_CACHE_FILENAME) continue;
 
     try {
       const text = file.getBlob().getDataAsString('UTF-8');
@@ -304,9 +325,49 @@ function loadAllRecipes_(folder) {
     return b.createdMs - a.createdMs;
   });
 
-  return entries.map(function (item) {
+  const recipes = entries.map(function (item) {
     return item.recipe;
   });
+  saveIndexCache_(folder, recipes);
+  return recipes;
+}
+
+function saveIndexCache_(folder, recipes) {
+  try {
+    const text = JSON.stringify(recipes);
+    const indexFile = findFileInFolder_(folder, INDEX_CACHE_FILENAME);
+    if (indexFile) {
+      indexFile.setContent(text);
+    } else {
+      folder.createFile(INDEX_CACHE_FILENAME, text, MimeType.PLAIN_TEXT);
+    }
+  } catch (err) {
+    Logger.log('_index.json 保存エラー: ' + err.message);
+  }
+}
+
+function upsertIndexCacheItem_(folder, recipe) {
+  const list = loadAllRecipes_(folder, false);
+  let found = false;
+  const next = list.map(function (item) {
+    if (item && item.id === recipe.id) {
+      found = true;
+      return recipe;
+    }
+    return item;
+  });
+  if (!found) {
+    next.unshift(recipe);
+  }
+  saveIndexCache_(folder, next);
+}
+
+function removeIndexCacheItem_(folder, id) {
+  const list = loadAllRecipes_(folder, false);
+  const next = list.filter(function (item) {
+    return item && item.id !== id;
+  });
+  saveIndexCache_(folder, next);
 }
 
 function findFileInFolder_(folder, filename) {
@@ -408,6 +469,7 @@ function saveRecipe_(raw) {
   } else {
     folder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
   }
+  upsertIndexCacheItem_(folder, recipe);
 
   return { status: 'ok', recipe: recipe, folderUrl: folder.getUrl() };
 }
@@ -452,6 +514,7 @@ function updateRecipe_(raw) {
   } else {
     folder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
   }
+  upsertIndexCacheItem_(folder, recipe);
 
   return { status: 'ok', recipe: recipe };
 }
@@ -474,6 +537,7 @@ function deleteRecipe_(id) {
     }
     file.setTrashed(true);
   }
+  removeIndexCacheItem_(folder, id);
 
   return { status: 'ok', deletedId: id };
 }

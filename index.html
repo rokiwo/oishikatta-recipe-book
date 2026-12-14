@@ -36,25 +36,11 @@
 
   <style>
     html, body {
-      height: 100%;
       margin: 0;
       padding: 0;
-      overflow: hidden;
       background-color: #FAF8F5;
       font-family: 'Noto Sans JP', system-ui, -apple-system, sans-serif;
       -webkit-tap-highlight-color: transparent;
-    }
-    .app-shell {
-      height: 100%;
-      height: 100dvh;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .scroll-area {
-      flex: 1 1 auto;
-      overflow-y: auto;
-      -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
     }
     button, label, a {
@@ -63,7 +49,7 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    .safe-pb { padding-bottom: max(0.35rem, env(safe-area-inset-bottom)); }
+    .safe-pb { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
     .line-clamp-2 {
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -82,92 +68,71 @@
     .modal-sheet { animation: sheetUp 0.18s ease-out; }
   </style>
 </head>
-<body class="text-stone-800 selection:bg-orange-200 selection:text-orange-900">
+<body class="text-stone-800 min-h-screen pb-24 md:pb-12 selection:bg-orange-200 selection:text-orange-900">
 
-  <!-- ==================== Flexbox 3段レイアウト（iframe/スマホでも絶対崩れない） ==================== -->
-  <div class="app-shell">
+  <!-- 1. 上部ヘッダー（sticky固定） -->
+  <header class="sticky top-0 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-stone-200 z-30">
+    <div class="max-w-5xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+      <button type="button" onclick="switchTab('list', false)" class="flex items-center gap-2 text-left shrink-0">
+        <span class="w-9 h-9 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-500 text-white flex items-center justify-center shadow-sm text-lg">
+          🍽️
+        </span>
+        <div>
+          <h1 class="text-base font-bold tracking-tight text-stone-800 leading-tight whitespace-nowrap">おいしかったレシピ帳</h1>
+          <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Gemini自動取り込み × Googleドライブ</p>
+        </div>
+      </button>
 
-    <!-- 1. 上部ヘッダー（固定高さ・shrink-0） -->
-    <header class="shrink-0 bg-[#FAF8F5] border-b border-stone-200 z-20">
-      <div class="max-w-5xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-        <button type="button" onclick="switchTab('list', false)" class="flex items-center gap-2 text-left shrink-0">
-          <span class="w-9 h-9 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-500 text-white flex items-center justify-center shadow-sm text-lg">
-            🍽️
-          </span>
-          <div>
-            <h1 class="text-base font-bold tracking-tight text-stone-800 leading-tight">おいしかったレシピ帳</h1>
-            <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Gemini自動取り込み × Googleドライブ</p>
-          </div>
+      <!-- PC用 中央タブ -->
+      <nav class="hidden md:flex items-center bg-stone-200/70 p-1 rounded-2xl">
+        <button type="button" id="pc-tab-list" onclick="switchTab('list', false)" class="px-4 py-1.5 rounded-xl text-sm font-bold transition">
+          📖 レシピ一覧
+        </button>
+        <button type="button" id="pc-tab-guide" onclick="switchTab('guide')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition">
+          ✨ 登録・Gem
+        </button>
+        <button type="button" onclick="openManual()" class="px-4 py-1.5 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 transition">
+          ❓ 使い方
+        </button>
+      </nav>
+
+      <!-- 右側 ステータス＆同期ボタン -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="header-sync-btn" onclick="syncFromDrive(true, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95 transition text-xs font-bold shadow-sm whitespace-nowrap" title="Googleドライブから最新を取り込み">
+          <svg id="header-sync-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>同期</span>
         </button>
 
-        <!-- PC用 中央タブ -->
-        <nav class="hidden md:flex items-center bg-stone-200/70 p-1 rounded-2xl">
-          <button type="button" id="pc-tab-list" onclick="switchTab('list', false)" class="px-4 py-1.5 rounded-xl text-sm font-bold transition">
-            📖 レシピ一覧
-          </button>
-          <button type="button" id="pc-tab-guide" onclick="switchTab('guide')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition">
-            ✨ Gemini自動登録・追加
-          </button>
-        </nav>
+        <button type="button" id="drive-status-btn" onclick="openSettingsModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 shadow-sm whitespace-nowrap">
+          <span id="drive-status-dot" class="w-2 h-2 rounded-full shrink-0"></span>
+          <span id="drive-status-label">未連携</span>
+        </button>
+      </div>
+    </div>
+  </header>
 
-        <!-- 右側 ステータスボタン -->
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="openManual()" class="px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 active:scale-95 transition text-xs font-bold shadow-sm" title="使い方マニュアルを開く">
-            ❓<span class="hidden sm:inline ml-1">使い方</span>
-          </button>
+  <!-- 2. メインコンテンツ（標準スクロール） -->
+  <main id="main-scroll" class="max-w-5xl mx-auto px-3 sm:px-4 pt-4">
 
-          <button type="button" id="header-sync-btn" onclick="syncFromDrive(true, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 active:scale-95 transition text-xs font-bold shadow-sm">
-            <svg id="header-sync-icon" class="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-            <span class="hidden sm:inline">同期</span>
-          </button>
+      <!-- ===== 画面1：レシピ一覧 ===== -->
+      <section id="view-list" class="space-y-4">
 
-          <button type="button" id="drive-status-btn" onclick="openSettingsModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 shadow-sm">
-            <span id="drive-status-dot" class="w-2 h-2 rounded-full"></span>
-            <span id="drive-status-label">ドライブ未連携</span>
+        <!-- 未連携バナー -->
+        <div id="demo-banner" class="hidden bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+          <div class="text-xs leading-relaxed min-w-0">
+            <p class="font-bold text-stone-800">お試しモード（端末内保存）で表示中</p>
+            <p class="text-stone-600">合言葉を入れるとGoogleドライブと連携し、夫婦のGeminiレシピが自動で届きます。</p>
+          </div>
+          <button type="button" onclick="openSettingsModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+            連携設定
           </button>
         </div>
-      </div>
-    </header>
 
-    <!-- 2. メインスクロール領域（flex-1 overflow-y-auto） -->
-    <main id="main-scroll" class="scroll-area">
-      <div class="max-w-5xl mx-auto px-3 sm:px-4 pt-4 pb-8">
-
-        <!-- ===== 画面1：レシピ一覧 ===== -->
-        <section id="view-list" class="space-y-4">
-
-          <!-- 未連携バナー -->
-          <div id="demo-banner" class="hidden bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-            <div class="text-xs leading-relaxed min-w-0">
-              <p class="font-bold text-stone-800">お試しモード（端末内保存）で表示中</p>
-              <p class="text-stone-600">合言葉を入れるとGoogleドライブと連携し、夫婦のGeminiレシピが自動で届きます。</p>
-            </div>
-            <button type="button" onclick="openSettingsModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95 transition">
-              連携設定
-            </button>
-          </div>
-
-          <!-- 連携中同期バー -->
-          <div id="connected-bar" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 text-xs text-emerald-800 font-bold">
-              <span>✅</span>
-              <span id="connected-bar-text">Googleドライブ連携中</span>
-            </div>
-            <div class="flex items-center gap-2">
-              <a id="connected-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-xs font-bold text-emerald-700 underline">
-                フォルダを開く
-              </a>
-              <button type="button" onclick="syncFromDrive(true, false)" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold active:scale-95 transition shadow-sm">
-                ↻ ドライブから取り込み
-              </button>
-            </div>
-          </div>
-
-          <!-- 同期エラー通知バナー -->
-          <div id="sync-error-banner" class="hidden bg-red-50 border border-red-200 rounded-2xl p-3.5 text-xs text-red-800 space-y-1">
-            <p class="font-bold">⚠️ 一部のGoogleドキュメントを取り込めませんでした</p>
-            <p id="sync-error-detail" class="text-[11px] leading-relaxed break-all"></p>
-          </div>
+        <!-- 同期エラー通知バナー -->
+        <div id="sync-error-banner" class="hidden bg-red-50 border border-red-200 rounded-2xl p-3.5 text-xs text-red-800 space-y-1">
+          <p class="font-bold">⚠️ 一部のGoogleドキュメントを取り込めませんでした</p>
+          <p id="sync-error-detail" class="text-[11px] leading-relaxed break-all"></p>
+        </div>
 
           <!-- 検索バー -->
           <div class="relative">
@@ -314,37 +279,35 @@
           </div>
         </section>
 
-      </div>
     </main>
 
-    <!-- 3. スマホ下部ナビゲーション（fixedを使わずshrink-0で完全固定！絶対崩れず確実にタップ反応） -->
-    <nav class="md:hidden shrink-0 bg-white border-t border-stone-200 shadow-[0_-2px_10px_rgba(0,0,0,0.04)] safe-pb z-20">
-      <div class="grid grid-cols-5 h-16 max-w-lg mx-auto">
-        <button type="button" id="sp-nav-list" onclick="switchTab('list', false)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-          <span>一覧</span>
-        </button>
-        <button type="button" id="sp-nav-fav" onclick="switchTab('list', true)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-          <span>お気に入り</span>
-        </button>
-        <button type="button" id="sp-nav-guide" onclick="switchTab('guide')" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-orange-50 transition">
-          <span class="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-sm">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </span>
-          <span class="text-orange-600 leading-none">登録</span>
-        </button>
-        <button type="button" onclick="syncFromDrive(true, false)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
-          <svg id="sp-sync-icon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          <span>同期</span>
-        </button>
-        <button type="button" onclick="openSettingsModal()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>設定</span>
-        </button>
-      </div>
-    </nav>
-  </div>
+  <!-- 3. スマホ下部固定ナビゲーション（標準fixedでAndroidシステムバーの上へ確実に固定） -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-2px_12px_rgba(0,0,0,0.06)] safe-pb z-30">
+    <div class="grid grid-cols-5 h-16 max-w-lg mx-auto">
+      <button type="button" id="sp-nav-list" onclick="switchTab('list', false)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <span>一覧</span>
+      </button>
+      <button type="button" id="sp-nav-fav" onclick="switchTab('list', true)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+        <span>お気に入り</span>
+      </button>
+      <button type="button" id="sp-nav-guide" onclick="switchTab('guide')" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-orange-50 transition">
+        <span class="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <span class="text-orange-600 leading-none">登録</span>
+      </button>
+      <button type="button" onclick="openManual()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        <span>使い方</span>
+      </button>
+      <button type="button" onclick="openSettingsModal()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>設定</span>
+      </button>
+    </div>
+  </nav>
 
   <!-- ==================== モーダル1：食後30秒保存・編集モーダル ==================== -->
   <div id="save-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'save-modal')">
@@ -575,6 +538,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.1（高速キャッシュ対応）</p>
       </div>
     </div>
   </div>
@@ -603,6 +567,7 @@
       GAS_URL: 'recipebook_gas_url_v2',
       PASSCODE: 'recipebook_passcode_v2',
       LOCAL_RECIPES: 'recipebook_local_recipes_v2',
+      DRIVE_CACHE: 'recipebook_drive_cache_v2',
       FOLDER_URL: 'recipebook_folder_url_v2',
       WATCH_FOLDERS: 'recipebook_watch_folders_v2'
     };
@@ -780,6 +745,29 @@
       state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || '';
       try { state.watchFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.WATCH_FOLDERS) || '[]'); } catch (e) { state.watchFolders = []; }
 
+      if (canConnectDrive()) {
+        // 連携済みの場合：起動時はスマホ内キャッシュから0秒で即表示（毎回のロードをなくす）
+        state.isConnected = true;
+        const cachedDrive = safeStorageGet(STORAGE_KEYS.DRIVE_CACHE);
+        if (cachedDrive) {
+          try {
+            const parsed = JSON.parse(cachedDrive);
+            state.recipes = Array.isArray(parsed) ? parsed : [];
+          } catch (e) {
+            state.recipes = [];
+          }
+          updateConnectionUI();
+          renderAll();
+        } else {
+          // キャッシュが無い初回だけ自動取得
+          state.recipes = [];
+          updateConnectionUI();
+          renderAll();
+          syncFromDrive(true, true);
+        }
+        return;
+      }
+
       const savedLocal = safeStorageGet(STORAGE_KEYS.LOCAL_RECIPES);
       if (savedLocal) {
         try {
@@ -795,10 +783,6 @@
 
       updateConnectionUI();
       renderAll();
-
-      if (canConnectDrive()) {
-        syncFromDrive(true, true);
-      }
     }
 
     function safeStorageGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
@@ -806,7 +790,9 @@
     function safeStorageRemove(key) { try { localStorage.removeItem(key); } catch (e) {} }
 
     function persistLocalRecipes() {
-      if (!state.isConnected) {
+      if (state.isConnected) {
+        safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
+      } else {
         safeStorageSet(STORAGE_KEYS.LOCAL_RECIPES, JSON.stringify(state.recipes));
       }
     }
@@ -875,6 +861,7 @@
         state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
         state.folderUrl = data.folderUrl || '';
         state.watchFolders = Array.isArray(data.watchFolders) ? data.watchFolders : [];
+        safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
         safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
         safeStorageSet(STORAGE_KEYS.WATCH_FOLDERS, JSON.stringify(state.watchFolders));
 
@@ -926,8 +913,7 @@
       document.getElementById('view-guide').classList.toggle('hidden', tab !== 'guide');
       switchTabHighlightOnly();
       if (tab === 'list') renderAll();
-      const scroller = document.getElementById('main-scroll');
-      if (scroller) scroller.scrollTop = 0;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     function updateConnectionUI() {
@@ -935,28 +921,20 @@
       const dot = document.getElementById('drive-status-dot');
       const label = document.getElementById('drive-status-label');
       const demoBanner = document.getElementById('demo-banner');
-      const connectedBar = document.getElementById('connected-bar');
       const headerSync = document.getElementById('header-sync-btn');
-      const folderLink = document.getElementById('connected-folder-link');
 
       if (state.isConnected) {
-        btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 transition active:scale-95 shadow-sm';
-        dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-        label.textContent = 'ドライブ連携中';
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 transition active:scale-95 shadow-sm whitespace-nowrap';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+        label.textContent = '連携中';
         demoBanner.classList.add('hidden');
-        connectedBar.classList.remove('hidden');
         headerSync.classList.remove('hidden');
         headerSync.classList.add('flex');
-        if (state.folderUrl) {
-          folderLink.href = state.folderUrl;
-          folderLink.classList.remove('hidden');
-        }
       } else {
-        btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-stone-200/80 text-stone-700 hover:bg-stone-200 transition active:scale-95';
-        dot.className = 'w-2 h-2 rounded-full bg-stone-400';
-        label.textContent = 'ドライブ未連携';
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-stone-200/80 text-stone-700 hover:bg-stone-200 transition active:scale-95 whitespace-nowrap';
+        dot.className = 'w-2 h-2 rounded-full bg-stone-400 shrink-0';
+        label.textContent = '未連携';
         demoBanner.classList.remove('hidden');
-        connectedBar.classList.add('hidden');
         headerSync.classList.add('hidden');
         headerSync.classList.remove('flex');
       }
@@ -1429,6 +1407,7 @@
       const idx = state.recipes.findIndex(r => r.id === recipe.id);
       if (idx !== -1) state.recipes[idx] = recipe;
       else state.recipes.unshift(recipe);
+      persistLocalRecipes();
       renderAll();
     }
 
@@ -1549,6 +1528,7 @@
       renderAll();
       if (state.detailRecipeId === id) renderDetailContent(r);
       if (state.isConnected) {
+        persistLocalRecipes();
         try { await callGasPost({ action: 'update', recipe: { id: r.id, isFavorite: r.isFavorite } }); }
         catch (err) { showToast('お気に入り更新の同期に失敗しました', 'error'); }
       } else {
@@ -1565,6 +1545,7 @@
       renderDetailContent(r);
       renderRecipeGrid();
       if (state.isConnected) {
+        persistLocalRecipes();
         try { await callGasPost({ action: 'update', recipe: { id: r.id, rating } }); showToast(`評価を ★${rating} に更新しました`, 'success'); }
         catch (err) { showToast('評価の保存に失敗しました', 'error'); }
       } else {
@@ -1580,6 +1561,7 @@
       clearTimeout(state.memoTimer);
       state.memoTimer = setTimeout(async () => {
         if (state.isConnected) {
+          persistLocalRecipes();
           try {
             await callGasPost({ action: 'update', recipe: { id: r.id, memo: val } });
             document.getElementById('detail-memo-status').textContent = 'ドライブ保存済 ✓';
@@ -1717,6 +1699,7 @@
       state.watchFolders = [];
       state.gasUrl = DEFAULT_GAS_URL;
       safeStorageRemove(STORAGE_KEYS.PASSCODE);
+      safeStorageRemove(STORAGE_KEYS.DRIVE_CACHE);
       safeStorageRemove(STORAGE_KEYS.FOLDER_URL);
       safeStorageRemove(STORAGE_KEYS.WATCH_FOLDERS);
 
