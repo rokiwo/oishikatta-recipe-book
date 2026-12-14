@@ -12,9 +12,10 @@
  */
 
 const DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
-const DEFAULT_WATCH_FOLDER_NAME = '04_レシピ・料理';
+const DEFAULT_HUSBAND_FOLDER_ID = '1hRxYNzW0IKpsV-qO2sM-cgs3mYxx83QC'; // 初期値（アプリ設定画面からいつでも変更可）
 const IMPORT_LEDGER_FILENAME = '_imported_docs.json';
 const INDEX_CACHE_FILENAME = '_index.json';
+const COUPLE_FOLDERS_PROP = 'COUPLE_FOLDERS_JSON';
 const VALID_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
 
 // ============================================================
@@ -33,22 +34,19 @@ function setupInitialConfig() {
     props.setProperty('APP_PASSCODE', 'recipe2026'); // ← 好きな合言葉に変更してください
   }
 
-  // 2. 監視したい共有フォルダID（奥様用フォルダ等を追加したい場合はカンマ区切りで設定）
-  // 例: props.setProperty('WATCH_FOLDER_IDS', '1abc...,1def...');
-  if (props.getProperty('WATCH_FOLDER_IDS') === null) {
-    props.setProperty('WATCH_FOLDER_IDS', '');
-  }
+  // 2. 夫婦別フォルダの初期設定（未設定時のみ）
+  const coupleFolders = getCoupleFoldersConfig_();
 
   // 3. フォルダ作成・確認
   const dataFolder = getOrCreateDataFolder_();
-  const watchFolders = getWatchFolders_();
+  const watchFolders = getResolvedWatchFolders_();
 
   Logger.log('=== 初期設定が完了しました ===');
   Logger.log('設定中の合言葉 (APP_PASSCODE): ' + props.getProperty('APP_PASSCODE'));
   Logger.log('データ保存フォルダ: ' + dataFolder.getName() + ' / ' + dataFolder.getUrl());
-  Logger.log('自動取り込み監視フォルダ数: ' + watchFolders.length);
-  watchFolders.forEach(function (f) {
-    Logger.log('  - ' + f.getName() + ' (' + f.getId() + ') : ' + f.getUrl());
+  Logger.log('夫婦別取り込みフォルダ設定: ' + JSON.stringify(coupleFolders));
+  watchFolders.forEach(function (entry) {
+    Logger.log('  - [' + entry.label + '] ' + entry.name + ' (' + entry.folderId + ') : ' + entry.url);
   });
 }
 
@@ -186,6 +184,9 @@ function handleAction_(body) {
     const syncResult = syncFromDriveDocs_();
     return buildListResponse_(syncResult);
   }
+  if (action === 'saveConfig') {
+    return saveCoupleFoldersConfig_(body.coupleFolders || []);
+  }
   if (action === 'save') {
     return saveRecipe_(body.recipe || body);
   }
@@ -227,52 +228,135 @@ function getOrCreateDataFolder_() {
   return DriveApp.createFolder(DATA_FOLDER_NAME);
 }
 
-function getWatchFolders_() {
-  const folders = [];
-  const seen = {};
+function extractFolderId_(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m1 = s.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (m1) return m1[1];
+  const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (m2) return m2[1];
+  return s.replace(/[^a-zA-Z0-9_-]/g, '');
+}
 
-  // 1. 既定の共有フォルダ（例: 04_レシピ・料理）
-  const defaultIt = DriveApp.getFoldersByName(DEFAULT_WATCH_FOLDER_NAME);
-  while (defaultIt.hasNext()) {
-    const f = defaultIt.next();
-    if (!f.isTrashed() && !seen[f.getId()]) {
-      seen[f.getId()] = true;
-      folders.push(f);
-    }
-  }
-
-  // 2. スクリプトプロパティ WATCH_FOLDER_IDS に指定された追加フォルダ（奥様用共有フォルダ等）
-  const rawIds = PropertiesService.getScriptProperties().getProperty('WATCH_FOLDER_IDS') || '';
-  rawIds.split(',').forEach(function (rawId) {
-    const id = rawId.trim();
-    if (!id || seen[id]) return;
+function getCoupleFoldersConfig_() {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty(COUPLE_FOLDERS_PROP);
+  if (raw) {
     try {
-      const f = DriveApp.getFolderById(id);
-      if (!f.isTrashed()) {
-        seen[id] = true;
-        folders.push(f);
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map(function (item, idx) {
+          return {
+            key: item.key || (idx === 0 ? 'husband' : 'wife'),
+            label: String(item.label || (idx === 0 ? '夫' : '嫁')).trim(),
+            folderId: extractFolderId_(item.folderId || item.folderUrl || '')
+          };
+        });
       }
     } catch (err) {
-      Logger.log('監視フォルダID取得失敗 (' + id + '): ' + err.message);
+      Logger.log('COUPLE_FOLDERS_JSON 読込エラー: ' + err.message);
+    }
+  }
+  return [
+    { key: 'husband', label: '夫', folderId: DEFAULT_HUSBAND_FOLDER_ID },
+    { key: 'wife', label: '嫁', folderId: '' }
+  ];
+}
+
+function saveCoupleFoldersConfig_(inputList) {
+  if (!Array.isArray(inputList)) {
+    throw new Error('フォルダ設定の形式が正しくありません。');
+  }
+
+  const normalized = inputList.slice(0, 4).map(function (item, idx) {
+    const label = String((item && item.label) || (idx === 0 ? '夫' : '嫁')).trim() || (idx === 0 ? '夫' : '嫁');
+    const folderId = extractFolderId_((item && (item.folderId || item.folderUrl)) || '');
+    return {
+      key: (item && item.key) || (idx === 0 ? 'husband' : 'wife'),
+      label: label,
+      folderId: folderId
+    };
+  });
+
+  // 入力されたフォルダIDにアクセス可能か検証
+  const folderErrors = [];
+  normalized.forEach(function (item) {
+    if (!item.folderId) return;
+    try {
+      const f = DriveApp.getFolderById(item.folderId);
+      if (f.isTrashed()) {
+        folderErrors.push('[' + item.label + '] のフォルダがゴミ箱に入っています。');
+      }
+    } catch (err) {
+      folderErrors.push('[' + item.label + '] のフォルダを開けません。URL・IDが正しいか、ご主人アカウントに共有されているか確認してください。');
     }
   });
 
-  return folders;
+  if (folderErrors.length > 0) {
+    throw new Error(folderErrors.join(' '));
+  }
+
+  PropertiesService.getScriptProperties().setProperty(COUPLE_FOLDERS_PROP, JSON.stringify(normalized));
+  const syncResult = syncFromDriveDocs_();
+  return buildListResponse_(syncResult);
+}
+
+function getResolvedWatchFolders_() {
+  const configs = getCoupleFoldersConfig_();
+  const resolved = [];
+
+  configs.forEach(function (cfg) {
+    const entry = {
+      key: cfg.key,
+      label: cfg.label,
+      folderId: cfg.folderId,
+      name: '',
+      url: '',
+      folder: null,
+      error: ''
+    };
+    if (cfg.folderId) {
+      try {
+        const f = DriveApp.getFolderById(cfg.folderId);
+        if (!f.isTrashed()) {
+          entry.folder = f;
+          entry.name = f.getName();
+          entry.url = f.getUrl();
+        } else {
+          entry.error = 'フォルダがゴミ箱にあります';
+        }
+      } catch (err) {
+        entry.error = 'アクセス権がありません（共有設定を確認してください）';
+      }
+    }
+    resolved.push(entry);
+  });
+
+  return resolved;
 }
 
 function buildListResponse_(syncResult) {
   const dataFolder = getOrCreateDataFolder_();
-  // 新規取り込みがあった場合のみ全ファイル再構築、通常は _index.json 1ファイル読込で高速返却
   const forceRebuild = Boolean(syncResult && syncResult.syncedCount > 0);
   const recipes = loadAllRecipes_(dataFolder, forceRebuild);
-  const watchFolders = getWatchFolders_();
+  const resolved = getResolvedWatchFolders_();
 
   return {
     status: 'ok',
     folderUrl: dataFolder.getUrl(),
     folderName: dataFolder.getName(),
-    watchFolders: watchFolders.map(function (f) {
-      return { id: f.getId(), name: f.getName(), url: f.getUrl() };
+    coupleFolders: resolved.map(function (r) {
+      return {
+        key: r.key,
+        label: r.label,
+        folderId: r.folderId,
+        name: r.name,
+        url: r.url,
+        error: r.error
+      };
+    }),
+    watchFolders: resolved.filter(function (r) { return Boolean(r.url); }).map(function (r) {
+      return { id: r.folderId, label: r.label, name: r.name, url: r.url };
     }),
     syncedCount: (syncResult && syncResult.syncedCount) || 0,
     syncErrors: (syncResult && syncResult.errors) || [],
@@ -567,42 +651,62 @@ function saveImportLedger_(dataFolder, ledger) {
 }
 
 /**
- * マイドライブ直下の目印付きドキュメント & 夫婦共有フォルダ内のドキュメントを自動取り込み
+ * 夫婦それぞれの指定フォルダ内のGoogleドキュメント（＋同フォルダの料理画像）を自動取り込み
  */
 function syncFromDriveDocs_() {
   const dataFolder = getOrCreateDataFolder_();
   const ledger = loadImportLedger_(dataFolder);
-  const candidateDocs = collectCandidateDocs_();
+  const resolvedFolders = getResolvedWatchFolders_();
 
   let syncedCount = 0;
   const errors = [];
   let ledgerDirty = false;
+  const seenDocIds = {};
 
-  candidateDocs.forEach(function (file) {
-    const docId = file.getId();
-    const lastUpdated = file.getLastUpdated().getTime();
-    const record = ledger[docId];
-
-    // すでに同じ更新日時で取り込み済みならスキップ
-    if (record && record.lastUpdated === lastUpdated) {
+  resolvedFolders.forEach(function (entry) {
+    if (!entry.folder) {
+      if (entry.folderId && entry.error) {
+        errors.push('[' + entry.label + 'のフォルダ] ' + entry.error);
+      }
       return;
     }
 
-    try {
-      const importedIds = importSingleGoogleDoc_(file, dataFolder, record);
-      if (importedIds.length > 0) {
-        ledger[docId] = {
-          lastUpdated: lastUpdated,
-          title: file.getName(),
-          recipeIds: importedIds,
-          importedAt: new Date().toISOString()
-        };
-        ledgerDirty = true;
-        syncedCount += importedIds.length;
+    // 同じフォルダ内の画像ファイルを収集（料理写真自動紐付け用）
+    const folderImages = collectImagesInFolder_(entry.folder);
+
+    const it = entry.folder.getFilesByType(MimeType.GOOGLE_DOCS);
+    while (it.hasNext()) {
+      const file = it.next();
+      if (file.isTrashed()) continue;
+      const docId = file.getId();
+      if (seenDocIds[docId]) continue;
+      seenDocIds[docId] = true;
+
+      const lastUpdated = file.getLastUpdated().getTime();
+      const record = ledger[docId];
+
+      // すでに同じ更新日時＆同じ登録者ラベルで取り込み済みならスキップ
+      if (record && record.lastUpdated === lastUpdated && record.authorLabel === entry.label) {
+        continue;
       }
-    } catch (err) {
-      errors.push(file.getName() + ': ' + err.message);
-      Logger.log('ドキュメント取り込みエラー (' + file.getName() + '): ' + err.message);
+
+      try {
+        const importedIds = importSingleGoogleDoc_(file, dataFolder, record, entry.label, folderImages);
+        if (importedIds.length > 0) {
+          ledger[docId] = {
+            lastUpdated: lastUpdated,
+            authorLabel: entry.label,
+            title: file.getName(),
+            recipeIds: importedIds,
+            importedAt: new Date().toISOString()
+          };
+          ledgerDirty = true;
+          syncedCount += importedIds.length;
+        }
+      } catch (err) {
+        errors.push('[' + entry.label + '] ' + file.getName() + ': ' + err.message);
+        Logger.log('ドキュメント取り込みエラー (' + file.getName() + '): ' + err.message);
+      }
     }
   });
 
@@ -614,72 +718,77 @@ function syncFromDriveDocs_() {
 }
 
 /**
- * 取り込み候補のGoogleドキュメントを収集（重複除外）
+ * 指定フォルダ内の画像ファイル一覧を収集
  */
-function collectCandidateDocs_() {
-  const docs = [];
-  const seen = {};
-
-  function addIfDoc(file) {
-    if (!file || file.isTrashed()) return;
-    if (file.getMimeType() !== MimeType.GOOGLE_DOCS) return;
-    const id = file.getId();
-    if (seen[id]) return;
-    seen[id] = true;
-    docs.push(file);
+function collectImagesInFolder_(folder) {
+  const imgs = [];
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.isTrashed()) continue;
+    const mime = f.getMimeType() || '';
+    if (mime.indexOf('image/') === 0) {
+      imgs.push({
+        file: f,
+        id: f.getId(),
+        name: f.getName(),
+        baseName: f.getName().replace(/\.[^.]+$/, '').toLowerCase(),
+        createdMs: f.getDateCreated().getTime(),
+        used: false
+      });
+    }
   }
-
-  // 1. 夫婦共有フォルダ（既定: 04_レシピ・料理 ＋ WATCH_FOLDER_IDS）内のすべてのGoogleドキュメント
-  const watchFolders = getWatchFolders_();
-  watchFolders.forEach(function (folder) {
-    const it = folder.getFilesByType(MimeType.GOOGLE_DOCS);
-    while (it.hasNext()) {
-      addIfDoc(it.next());
-    }
-  });
-
-  // 2. マイドライブ全体からタイトルに目印付き（[レシピ帳] / 【レシピ帳】）Googleドキュメントを検索
-  //    ※Geminiから「Googleドキュメントにエクスポート」した際、1行目の見出しが自動でファイル名になるため、
-  //      設計書や無関係なメモを誤取り込みしないようタイトル一致で安全に抽出する
-  const queries = [
-    "mimeType = 'application/vnd.google-apps.document' and trashed = false and (title contains '[レシピ帳]' or title contains '【レシピ帳】')"
-  ];
-  queries.forEach(function (q) {
-    try {
-      const it = DriveApp.searchFiles(q);
-      let count = 0;
-      while (it.hasNext() && count < 50) {
-        addIfDoc(it.next());
-        count++;
-      }
-    } catch (err) {
-      Logger.log('Drive検索エラー: ' + err.message);
-    }
-  });
-
-  return docs;
+  return imgs;
 }
 
 /**
- * 1つのGoogleドキュメントを解析してレシピJSON（＋埋め込み画像）として保存
+ * 同フォルダ内の画像ファイルからレシピに合いそうな画像を自動マッチング
  */
-function importSingleGoogleDoc_(file, dataFolder, prevRecord) {
+function findMatchingFolderImage_(folderImages, recipeTitle, docTitle, docCreatedMs) {
+  if (!folderImages || folderImages.length === 0) return null;
+  const titleKey = String(recipeTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
+  const docKey = String(docTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
+
+  // 1. ファイル名に料理名またはドキュメント名の一部が一致する画像を優先
+  for (let i = 0; i < folderImages.length; i++) {
+    const img = folderImages[i];
+    if (img.used) continue;
+    const key = img.baseName.replace(/[\s　・!！?？_-]/g, '');
+    if (key.length >= 2 && (titleKey.indexOf(key) !== -1 || key.indexOf(titleKey) !== -1 || docKey.indexOf(key) !== -1)) {
+      img.used = true;
+      return img.file;
+    }
+  }
+
+  // 2. ドキュメント作成時刻の前後30分以内に同じフォルダへ置かれた画像を紐付け
+  let best = null;
+  let bestDiff = 30 * 60 * 1000;
+  for (let i = 0; i < folderImages.length; i++) {
+    const img = folderImages[i];
+    if (img.used) continue;
+    const diff = Math.abs(img.createdMs - docCreatedMs);
+    if (diff <= bestDiff) {
+      bestDiff = diff;
+      best = img;
+    }
+  }
+  if (best) {
+    best.used = true;
+    return best.file;
+  }
+  return null;
+}
+
+/**
+ * 1つのGoogleドキュメントを解析してレシピJSON（＋埋め込み画像 or 同フォルダ画像）として保存
+ */
+function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel, folderImages) {
   const docId = file.getId();
   const docUrl = file.getUrl();
   const docName = file.getName();
+  const docCreatedMs = file.getDateCreated().getTime();
   const doc = DocumentApp.openById(docId);
   const body = doc.getBody();
-
-  // ドキュメントの所有者をデフォルト登録者にする
-  let ownerName = '';
-  try {
-    const owner = file.getOwner();
-    if (owner) {
-      ownerName = owner.getName() || owner.getEmail().split('@')[0];
-    }
-  } catch (err) {
-    // 共有ファイル等で取得できない場合は空文字
-  }
 
   // ドキュメント内の埋め込み画像を取得
   const inlineImages = body.getImages();
@@ -692,7 +801,6 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord) {
   const prevIds = (prevRecord && prevRecord.recipeIds) || [];
 
   parsedRecipes.forEach(function (parsed, idx) {
-    // 以前同じドキュメントから取り込んだIDがあれば再利用して上書き更新（お気に入り・手動メモを保持）
     const recipeId = prevIds[idx] || ('doc-' + docId.substring(0, 12) + (idx > 0 ? ('-' + (idx + 1)) : ''));
     const existingFile = findFileInFolder_(dataFolder, recipeId + '.json');
     let existing = null;
@@ -704,10 +812,10 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord) {
       }
     }
 
-    // 埋め込み画像があり、まだ写真未設定（またはドキュメント再更新）の場合に保存
     let photoUrl = (existing && existing.photoUrl) || '';
     let photoFileId = (existing && existing.photoFileId) || '';
 
+    // 1) ドキュメント内埋め込み画像があれば抽出
     const targetImg = inlineImages[idx] || (idx === 0 ? inlineImages[0] : null);
     if (targetImg && !photoFileId) {
       try {
@@ -719,6 +827,23 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord) {
         photoFileId = imgResult.photoFileId;
       } catch (err) {
         Logger.log('埋め込み画像抽出失敗 (' + docName + '): ' + err.message);
+      }
+    }
+
+    // 2) 埋め込み画像がなければ、同じフォルダに置かれた画像ファイルから自動マッチング
+    if (!photoFileId && folderImages && folderImages.length > 0) {
+      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs);
+      if (matchedFile) {
+        try {
+          const blob = matchedFile.getBlob();
+          const mime = blob.getContentType() || 'image/jpeg';
+          const ext = mime.indexOf('png') !== -1 ? 'png' : 'jpg';
+          const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
+          photoUrl = imgResult.photoUrl;
+          photoFileId = imgResult.photoFileId;
+        } catch (err) {
+          Logger.log('フォルダ画像コピー失敗 (' + matchedFile.getName() + '): ' + err.message);
+        }
       }
     }
 
@@ -736,7 +861,7 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord) {
       isFavorite: existing ? existing.isFavorite : false,
       memo: (existing && existing.memo) ? existing.memo : (parsed.memo || ''),
       source: parsed.source || 'Gemini',
-      author: parsed.author || ownerName,
+      author: parsed.author || folderAuthorLabel || '',
       sourceDocId: docId,
       sourceDocUrl: docUrl,
       photoUrl: photoUrl,

@@ -10,10 +10,11 @@
   <meta name="theme-color" content="#F97316" />
   <title>おいしかったレシピ帳</title>
 
-  <!-- PWA Manifest & Icon -->
-  <link rel="manifest" href="./manifest.json" />
+  <!-- PWA Manifest & iOS/Android PNG Icons -->
+  <link rel="manifest" href="./manifest.json?v=23" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
 
   <!-- Google Fonts: Noto Sans JP -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -209,16 +210,16 @@
               <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
                 <div class="flex items-center gap-2 mb-1">
                   <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">2</span>
-                  <span class="text-xs font-bold text-stone-800">Googleドキュメント出力</span>
+                  <span class="text-xs font-bold text-stone-800">自分のフォルダへ保存</span>
                 </div>
-                <p class="text-xs text-stone-600 leading-relaxed">「レシピ帳用にまとめて」→<strong>「Googleドキュメントにエクスポート」</strong>をタップ（奥様は共有フォルダへ移動）。</p>
+                <p class="text-xs text-stone-600 leading-relaxed">「レシピ帳用にまとめて」→<strong>「Googleドキュメントにエクスポート」</strong>して、設定で指定した自分用フォルダへ入れます（画像も同フォルダへ置けば自動紐付け！）。</p>
               </div>
               <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
                 <div class="flex items-center gap-2 mb-1">
                   <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
-                  <span class="text-xs font-bold text-stone-800">アプリ起動／同期で登録</span>
+                  <span class="text-xs font-bold text-stone-800">「同期」1タップで自動登録</span>
                 </div>
-                <p class="text-xs text-stone-600 leading-relaxed">このアプリを開くか下の「同期」ボタン1タップで自動取り込みされます！</p>
+                <p class="text-xs text-stone-600 leading-relaxed">右上の<strong>「↻ 同期」</strong>を押すと、どちらのフォルダかで登録者（夫／嫁）も自動判定してキレイに登録されます！</p>
               </div>
             </div>
 
@@ -520,6 +521,38 @@
           </div>
         </details>
 
+        <!-- 夫婦それぞれの取り込みフォルダ指定（連携時に編集可能） -->
+        <div id="couple-folders-section" class="hidden bg-orange-50/70 border border-orange-200 rounded-2xl p-3.5 space-y-3">
+          <div>
+            <p class="text-xs font-bold text-stone-800">👫 夫婦それぞれの取り込みフォルダ指定</p>
+            <p class="text-[11px] text-stone-600 mt-0.5 leading-relaxed">GoogleドライブのフォルダURL（またはID）を貼って保存すると、そのフォルダに入れたレシピ＆画像を自動で取り込み、登録者も自動判定します。</p>
+          </div>
+
+          <div class="space-y-2.5">
+            <div class="bg-white rounded-xl p-2.5 border border-orange-200/70 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-bold text-stone-500 shrink-0">表示名:</span>
+                <input id="folder-label-0" type="text" value="夫" class="w-24 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 text-xs font-bold" />
+                <span id="folder-status-0" class="text-[10px] font-bold text-emerald-700 truncate"></span>
+              </div>
+              <input id="folder-url-0" type="text" placeholder="夫のGoogleドライブフォルダURL（https://drive.google.com/drive/folders/...）" class="w-full px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white" />
+            </div>
+
+            <div class="bg-white rounded-xl p-2.5 border border-orange-200/70 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-bold text-stone-500 shrink-0">表示名:</span>
+                <input id="folder-label-1" type="text" value="嫁" class="w-24 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 text-xs font-bold" />
+                <span id="folder-status-1" class="text-[10px] font-bold text-emerald-700 truncate"></span>
+              </div>
+              <input id="folder-url-1" type="text" placeholder="嫁のGoogleドライブフォルダURL（ご主人アカウントと共有済みのフォルダ）" class="w-full px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white" />
+            </div>
+          </div>
+
+          <button type="button" id="save-folders-btn" onclick="saveCoupleFoldersConfig()" class="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+            📁 夫婦のフォルダ設定を保存して取り込む
+          </button>
+        </div>
+
         <div id="settings-drive-links" class="hidden bg-stone-50 border border-stone-200 rounded-2xl p-3.5 space-y-2">
           <p class="text-xs font-bold text-stone-700">📁 連携中のGoogleドライブフォルダ</p>
           <div id="settings-folder-list" class="space-y-1.5 text-xs"></div>
@@ -538,7 +571,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.2（冊子ヘルプ・高速キャッシュ対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.3（夫婦別フォルダ指定・iPhoneアイコン対応）</p>
       </div>
     </div>
   </div>
@@ -598,7 +631,8 @@
       LOCAL_RECIPES: 'recipebook_local_recipes_v2',
       DRIVE_CACHE: 'recipebook_drive_cache_v2',
       FOLDER_URL: 'recipebook_folder_url_v2',
-      WATCH_FOLDERS: 'recipebook_watch_folders_v2'
+      WATCH_FOLDERS: 'recipebook_watch_folders_v2',
+      COUPLE_FOLDERS: 'recipebook_couple_folders_v2'
     };
 
     const CATEGORIES = ['すべて', 'お気に入り', '主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
@@ -622,7 +656,7 @@
 ## 会話の進め方
 - 普段の相談中は親しみやすく簡潔に日本語で応答する。
 - 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する。
-- 出力後、「右下の共有メニューから『Googleドキュメントにエクスポート』を押すと自動でレシピ帳に登録されます！（奥様アカウントの場合は、エクスポート後に共有フォルダ『04_レシピ・料理』へ移動してください）」と一言添える。
+- 出力後、「右下の共有メニューから『Googleドキュメントにエクスポート』して、自分のレシピフォルダへ移動し、レシピ帳アプリの『同期』を押すと自動登録されます！」と一言添える。
 
 ## 【登録用フォーマット】（厳守）
 ※1行目は必ず # [レシピ帳] 料理名 で始めること。
@@ -749,6 +783,7 @@
       isConnected: false,
       folderUrl: '',
       watchFolders: [],
+      coupleFolders: [],
       recipes: [],
       activeTab: 'list',
       searchQuery: '',
@@ -773,6 +808,7 @@
       state.passcode = safeStorageGet(STORAGE_KEYS.PASSCODE) || '';
       state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || '';
       try { state.watchFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.WATCH_FOLDERS) || '[]'); } catch (e) { state.watchFolders = []; }
+      try { state.coupleFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.COUPLE_FOLDERS) || '[]'); } catch (e) { state.coupleFolders = []; }
 
       if (canConnectDrive()) {
         // 連携済みの場合：起動時はスマホ内キャッシュから0秒で即表示（毎回のロードをなくす）
@@ -890,9 +926,11 @@
         state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
         state.folderUrl = data.folderUrl || '';
         state.watchFolders = Array.isArray(data.watchFolders) ? data.watchFolders : [];
+        state.coupleFolders = Array.isArray(data.coupleFolders) ? data.coupleFolders : [];
         safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
         safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
         safeStorageSet(STORAGE_KEYS.WATCH_FOLDERS, JSON.stringify(state.watchFolders));
+        safeStorageSet(STORAGE_KEYS.COUPLE_FOLDERS, JSON.stringify(state.coupleFolders));
 
         updateConnectionUI();
         renderAll();
@@ -1677,19 +1715,90 @@
       document.getElementById('settings-passcode').value = state.passcode;
       document.getElementById('settings-disconnect-btn').classList.toggle('hidden', !state.isConnected);
 
+      // 夫婦それぞれの取り込みフォルダ設定欄を反映
+      const coupleSec = document.getElementById('couple-folders-section');
+      if (state.isConnected) {
+        coupleSec.classList.remove('hidden');
+        const cf = state.coupleFolders && state.coupleFolders.length ? state.coupleFolders : [
+          { key: 'husband', label: '夫', folderId: '', name: '', url: '', error: '' },
+          { key: 'wife', label: '嫁', folderId: '', name: '', url: '', error: '' }
+        ];
+        [0, 1].forEach(i => {
+          const item = cf[i] || { label: i === 0 ? '夫' : '嫁', folderId: '', name: '', url: '', error: '' };
+          document.getElementById(`folder-label-${i}`).value = item.label || (i === 0 ? '夫' : '嫁');
+          document.getElementById(`folder-url-${i}`).value = item.url || item.folderId || '';
+          const st = document.getElementById(`folder-status-${i}`);
+          if (item.error) {
+            st.textContent = `⚠️ ${item.error}`;
+            st.className = 'text-[10px] font-bold text-red-600 truncate';
+          } else if (item.name) {
+            st.textContent = `✓ ${item.name}`;
+            st.className = 'text-[10px] font-bold text-emerald-700 truncate';
+          } else {
+            st.textContent = '未設定';
+            st.className = 'text-[10px] font-bold text-stone-400 truncate';
+          }
+        });
+      } else {
+        coupleSec.classList.add('hidden');
+      }
+
       const linksBox = document.getElementById('settings-drive-links');
       const listEl = document.getElementById('settings-folder-list');
       if (state.isConnected && state.folderUrl) {
         linksBox.classList.remove('hidden');
         let html = `<a href="${escapeHtml(state.folderUrl)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-emerald-700 font-bold">📁 おいしかったレシピ帳_データ（保存先） ↗</a>`;
         (state.watchFolders || []).forEach(f => {
-          html += `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-stone-700 font-semibold">📥 ${escapeHtml(f.name)}（取り込み監視中） ↗</a>`;
+          const prefix = f.label ? `[${f.label}] ` : '';
+          html += `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-stone-700 font-semibold">📥 ${escapeHtml(prefix + f.name)}（監視中） ↗</a>`;
         });
         listEl.innerHTML = html;
       } else {
         linksBox.classList.add('hidden');
       }
       openModal('settings-modal');
+    }
+
+    async function saveCoupleFoldersConfig() {
+      if (!state.isConnected) {
+        showToast('先に合言葉でドライブ連携してください', 'info');
+        return;
+      }
+      const coupleFolders = [
+        {
+          key: 'husband',
+          label: document.getElementById('folder-label-0').value.trim() || '夫',
+          folderUrl: document.getElementById('folder-url-0').value.trim()
+        },
+        {
+          key: 'wife',
+          label: document.getElementById('folder-label-1').value.trim() || '嫁',
+          folderUrl: document.getElementById('folder-url-1').value.trim()
+        }
+      ];
+
+      const btn = document.getElementById('save-folders-btn');
+      btn.disabled = true;
+      btn.textContent = '保存・取り込み中...';
+      try {
+        const data = await callGasPost({ action: 'saveConfig', coupleFolders });
+        if (data.status !== 'ok') throw new Error(data.message || 'フォルダ設定の保存に失敗しました');
+        state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
+        state.folderUrl = data.folderUrl || state.folderUrl;
+        state.watchFolders = Array.isArray(data.watchFolders) ? data.watchFolders : [];
+        state.coupleFolders = Array.isArray(data.coupleFolders) ? data.coupleFolders : [];
+        safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
+        safeStorageSet(STORAGE_KEYS.WATCH_FOLDERS, JSON.stringify(state.watchFolders));
+        safeStorageSet(STORAGE_KEYS.COUPLE_FOLDERS, JSON.stringify(state.coupleFolders));
+        renderAll();
+        openSettingsModal();
+        showToast(`フォルダ設定を保存し、${state.recipes.length}件のレシピを同期しました！`, 'success');
+      } catch (err) {
+        showToast(err.message || 'フォルダ設定の保存に失敗しました', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '📁 夫婦のフォルダ設定を保存して取り込む';
+      }
     }
 
     async function saveAndConnectDrive() {
@@ -1726,11 +1835,13 @@
       state.isConnected = false;
       state.folderUrl = '';
       state.watchFolders = [];
+      state.coupleFolders = [];
       state.gasUrl = DEFAULT_GAS_URL;
       safeStorageRemove(STORAGE_KEYS.PASSCODE);
       safeStorageRemove(STORAGE_KEYS.DRIVE_CACHE);
       safeStorageRemove(STORAGE_KEYS.FOLDER_URL);
       safeStorageRemove(STORAGE_KEYS.WATCH_FOLDERS);
+      safeStorageRemove(STORAGE_KEYS.COUPLE_FOLDERS);
 
       const savedLocal = safeStorageGet(STORAGE_KEYS.LOCAL_RECIPES);
       state.recipes = savedLocal ? JSON.parse(savedLocal) : [...INITIAL_DEMO_RECIPES];

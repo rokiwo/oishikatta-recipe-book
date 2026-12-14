@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#EA580C" />
   <title>おいしかったレシピ帳 取扱説明書（冊子）</title>
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -471,13 +473,13 @@
         </div>
         <div class="step-card amber">
           <span class="step-tag">STEP 2</span>
-          <h4>ドキュメントへ出力</h4>
-          <p>美味しかったら「レシピ帳用にまとめて」→回答下の<strong>「Googleドキュメントにエクスポート」</strong>をタップ。</p>
+          <h4>自分のフォルダへ保存</h4>
+          <p>「レシピ帳用にまとめて」→<strong>「Googleドキュメントにエクスポート」</strong>して、設定で指定した自分用フォルダへ入れるだけ！</p>
         </div>
         <div class="step-card green">
           <span class="step-tag">STEP 3</span>
           <h4>右上の「同期」を1タップ</h4>
-          <p>アプリの右上にある<strong>「↻ 同期」</strong>を押すと自動取り込み！普段の閲覧は0秒で即表示されます。</p>
+          <p>アプリの右上にある<strong>「↻ 同期」</strong>を押すと、どちらのフォルダかで登録者（夫／嫁）も自動判定してキレイに登録されます！</p>
         </div>
       </div>
 
@@ -507,27 +509,27 @@
 
       <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">① スマホのホーム画面に追加（アプリ化）</h3>
       <ul class="box-list">
-        <li><strong>iPhone（Safari）</strong>：画面下の共有ボタン（□↑）→「ホーム画面に追加」</li>
+        <li><strong>iPhone（Safari）</strong>：画面下の共有ボタン（□↑）→「ホーム画面に追加」（オレンジ色のお皿アイコンで追加されます）</li>
         <li><strong>Android（Chrome）</strong>：右上のメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」</li>
       </ul>
 
-      <h3 style="font-size:14.5px; color:var(--navy); margin:16px 0 6px;">② 合言葉でGoogleドライブ連携</h3>
+      <h3 style="font-size:14.5px; color:var(--navy); margin:14px 0 6px;">② 合言葉で連携 ＆ 夫婦それぞれのフォルダを指定</h3>
       <ol class="box-list">
-        <li>アプリ下の <strong>「設定」</strong> をタップ。</li>
-        <li>合言葉に初期値 <code>recipe2026</code> を入れて <strong>「保存してドライブと同期する」</strong> をタップ。</li>
+        <li>アプリ下の <strong>「設定」</strong> を開き、合言葉 <code>recipe2026</code> を入れて <strong>「保存してドライブと同期する」</strong> をタップ。</li>
+        <li>連携後に表示される <strong>「👫 夫婦それぞれの取り込みフォルダ指定」</strong> に、<strong>夫用・嫁用それぞれのGoogleドライブフォルダURL</strong> を貼って <strong>「保存して取り込む」</strong> をタップ！</li>
       </ol>
 
-      <h3 style="font-size:14.5px; color:var(--navy); margin:16px 0 6px;">③ 夫婦それぞれの Gemini に「専用Gem」を作成</h3>
+      <div class="callout warn" style="margin-top:8px;">
+        <strong>👫 夫婦別フォルダの共有ポイント</strong><br />
+        ・奥様のフォルダを登録するときは、Googleドライブ側でそのフォルダを<strong>ご主人のGoogleアカウントと「編集者」または「閲覧者」で共有</strong>しておいてください。<br />
+        ・指定した2つのフォルダ<strong>だけ</strong>を読み込むため、無関係なドキュメントが勝手に混ざることはありません。どちらのフォルダに入れたかで<strong>登録者（夫／嫁）も自動で付きます</strong>！
+      </div>
+
+      <h3 style="font-size:14.5px; color:var(--navy); margin:14px 0 6px;">③ 夫婦それぞれの Gemini に「専用Gem」を作成</h3>
       <p style="font-size:12.5px; color:#57534e; margin:0 0 6px;">
         下のボタンでプロンプトをコピーし、Geminiの「Gemマネージャー → 新しいGem」で名前を <code>おいしかったレシピ帳</code> にして貼り付けます。
       </p>
       <button type="button" class="copy-btn" onclick="copyGemPrompt()">📋 専用Gemプロンプトをコピーする</button>
-
-      <div class="callout warn" style="margin-top:14px;">
-        <strong>👫 夫婦2人のGoogleドライブ共有ルール</strong><br />
-        ・<strong>ご主人アカウント</strong>：マイドライブ直下にエクスポートするだけで自動取り込み（移動不要）。<br />
-        ・<strong>奥様アカウント</strong>：共有フォルダ <code>04_レシピ・料理</code> を「編集者」で共有しておき、エクスポートしたドキュメントをそのフォルダへ移動すると自動取り込みされます！
-      </div>
 
       <div class="page-foot">
         <span class="foot-meta">2. はじめの準備</span>
@@ -555,22 +557,22 @@
       <div class="callout info">
         <strong>🍳 パターンA：冷蔵庫の食材・気分から作る</strong><br />
         専用Gemに「鶏もも肉となすで15分で作れるメイン教えて」と相談 → 作って美味しかったら<br />
-        <strong>「レシピ帳用にまとめて（星5、黒胡椒多めが最高、登録者：夫）」</strong><br />
-        → 回答下の <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+        <strong>「レシピ帳用にまとめて（星5、黒胡椒多めが最高）」</strong><br />
+        → <strong>「Googleドキュメントにエクスポート」</strong> して、自分のレシピフォルダへ移動 → アプリで「↻ 同期」！
       </div>
 
       <div class="callout warn">
         <strong>🌐 パターンB：クックパッドやWebサイトのレシピ</strong><br />
         クックパッド等のURLやレシピ文章を専用Gemに貼って<br />
-        <strong>「これレシピ帳用にまとめて（出典：クックパッド、登録者：嫁）」</strong><br />
-        → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+        <strong>「これレシピ帳用にまとめて（出典：クックパッド）」</strong><br />
+        → <strong>「Googleドキュメントにエクスポート」</strong> して、自分のレシピフォルダへ移動 → アプリで「↻ 同期」！
       </div>
 
       <div class="callout tip">
         <strong>📸 パターンC：スーパーのチラシ・料理本・手書きメモ</strong><br />
         スマホカメラで写真を撮って専用Gemに添付し<br />
         <strong>「この写真を読み取ってレシピ帳用にまとめて（出典：チラシ）」</strong><br />
-        → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+        → <strong>「Googleドキュメントにエクスポート」</strong> して、自分のレシピフォルダへ移動 → アプリで「↻ 同期」！
       </div>
 
       <p style="font-size:12px; color:#78716c; margin:10px 0 0;">
@@ -602,14 +604,14 @@
       </p>
       <div class="steps-grid">
         <div class="step-card">
-          <span class="step-tag">おすすめ</span>
-          <h4>アプリから1タップ追加</h4>
-          <p>Gemini画像をスマホに保存 → レシピ詳細画面の <strong>「📷 写真」</strong> から選ぶだけ！</p>
+          <span class="step-tag">自動紐付け</span>
+          <h4>同じフォルダに画像を置く</h4>
+          <p>Geminiで作った画像を自分のレシピフォルダへ保存しておく（またはドキュメント内に貼る）と、「同期」時に自動でレシピの写真に紐付きます！</p>
         </div>
         <div class="step-card green">
-          <span class="step-tag">自動抽出</span>
-          <h4>ドキュメントに貼る</h4>
-          <p>エクスポートしたGoogleドキュメントに画像を1枚貼っておくと、「同期」時に自動で吸い出します。</p>
+          <span class="step-tag">あとから追加</span>
+          <h4>アプリから1タップ追加</h4>
+          <p>レシピ詳細画面の <strong>「📷 写真」</strong> からスマホの写真を選んでもすぐ追加できます（自動軽量圧縮）。</p>
         </div>
       </div>
 
@@ -650,9 +652,9 @@
       <div class="faq-item">
         <p class="faq-q">Q. Geminiからエクスポートしたのに出てこない</p>
         <p class="faq-a">
-          ① アプリ右上の <strong>「↻ 同期」</strong> ボタンを押してください。<br />
-          ② ご主人アカウントはタイトルに <code>[レシピ帳]</code> が入っているか確認（または <code>04_レシピ・料理</code> フォルダへ入れる）。<br />
-          ③ 奥様アカウントは共有フォルダ <code>04_レシピ・料理</code> へ移動したか確認してください。
+          ① アプリの <strong>「設定」</strong> で、夫用・嫁用のフォルダURLが正しく登録されているか確認してください。<br />
+          ② エクスポートしたGoogleドキュメントを、設定した自分用フォルダの中に入れた状態でアプリ右上の <strong>「↻ 同期」</strong> を押してください。<br />
+          ③ 奥様のフォルダの場合、Googleドライブ上でご主人アカウントに共有されているか確認してください。
         </p>
       </div>
 
@@ -699,7 +701,7 @@
 ## 会話の進め方
 - 普段の相談中は親しみやすく簡潔に日本語で応答する。
 - 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する。
-- 出力後、「右下の共有メニューから『Googleドキュメントにエクスポート』を押すと自動でレシピ帳に登録されます！（奥様アカウントの場合は、エクスポート後に共有フォルダ『04_レシピ・料理』へ移動してください）」と一言添える。
+- 出力後、「右下の共有メニューから『Googleドキュメントにエクスポート』して、自分のレシピフォルダへ移動し、レシピ帳アプリの『同期』を押すと自動登録されます！」と一言添える。
 
 ## 【登録用フォーマット】（厳守）
 ※1行目は必ず # [レシピ帳] 料理名 で始めること。
