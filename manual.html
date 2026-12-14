@@ -401,7 +401,7 @@
     <button type="button" class="toc-chip" onclick="goPage(1)">1. 全体の仕組み</button>
     <button type="button" class="toc-chip" onclick="goPage(2)">2. はじめの準備</button>
     <button type="button" class="toc-chip" onclick="goPage(3)">3. 毎日の登録</button>
-    <button type="button" class="toc-chip" onclick="goPage(4)">4. 写真＆調理</button>
+    <button type="button" class="toc-chip" onclick="goPage(4)">4. 調理＆検索</button>
     <button type="button" class="toc-chip" onclick="goPage(5)">5. 困ったとき</button>
   </div>
 
@@ -413,20 +413,20 @@
       <span class="cover-badge">📖 取扱説明書・かんたん冊子ガイド</span>
       <h1 class="cover-title">おいしかったレシピ帳<br />使い方マニュアル</h1>
       <p class="cover-sub">
-        普段のスマホの <strong>Gemini</strong> で作ったレシピ・クックパッド・スーパーのチラシ写真を、<strong>API課金ゼロ（$0）</strong> で夫婦のGoogleドライブへ自動登録して使えるガイドブックです。
+        普段のスマホの <strong>Gemini</strong> で作ったレシピ・クックパッド・スーパーのチラシ写真を、<strong>API課金ゼロ（$0）・3秒</strong> で夫婦のGoogleドライブへ保存して使えるガイドブックです。
       </p>
 
       <p style="font-size:12.5px; font-weight:800; color:#7c2d12; margin:0 0 6px;">▼ 読みたいページをタップしてください</p>
       <div class="goal-grid">
         <button type="button" class="goal-card" onclick="goPage(1)">
-          <div class="ico">✨</div>
+          <div class="ico">⚡</div>
           <div class="ttl">1. 全体の仕組み</div>
-          <div class="sub">Gemini → ドライブ → レシピ帳の3ステップ</div>
+          <div class="sub">Geminiでコピー → 1タップで3秒登録！</div>
         </button>
         <button type="button" class="goal-card" onclick="goPage(2)">
           <div class="ico">⚙️</div>
           <div class="ttl">2. はじめの準備</div>
-          <div class="sub">ホーム画面追加・専用スキル設定・レシピ集共有</div>
+          <div class="sub">ホーム画面追加・専用スキル設定・ドライブ連携</div>
         </button>
         <button type="button" class="goal-card" onclick="goPage(3)">
           <div class="ico">🍳</div>
@@ -435,8 +435,8 @@
         </button>
         <button type="button" class="goal-card" onclick="goPage(4)">
           <div class="ico">📱</div>
-          <div class="ttl">4. 写真＆調理モード</div>
-          <div class="sub">画像追加・10秒検索・タップチェック</div>
+          <div class="ttl">4. 調理モード＆検索</div>
+          <div class="sub">10秒検索・タップチェック・メモ自動保存</div>
         </button>
         <button type="button" class="goal-card" onclick="goPage(5)">
           <div class="ico">💡</div>
@@ -462,7 +462,7 @@
       </div>
 
       <p style="font-size:13px; margin:0 0 12px;">
-        専用アプリでレシピを打ち直す必要はありません。<strong>普段スマホで使っている Gemini アプリ</strong> から「Googleドキュメントにエクスポート」するだけで、夫婦のレシピ帳にたまります。
+        <strong>一番速くておすすめの方法は「コピー → 1タップ登録」（待ち時間3秒・無料）</strong>です。Googleドキュメントへのエクスポート待ちがなく、一瞬でGoogleドライブへ保存されます。
       </p>
 
       <div class="steps-grid">
@@ -473,19 +473,19 @@
         </div>
         <div class="step-card amber">
           <span class="step-tag">STEP 2</span>
-          <h4>「レシピ集」フォルダへ保存</h4>
-          <p>「登録して」と伝え、Googleドライブの共有フォルダ<strong>「レシピ集」</strong>へドキュメントとして保存するだけ！</p>
+          <h4>回答を「コピー」（0.5秒）</h4>
+          <p>「登録して」で出た回答をそのまま<strong>コピー</strong>します（エクスポートの待ち時間ゼロ！）。</p>
         </div>
         <div class="step-card green">
           <span class="step-tag">STEP 3</span>
-          <h4>右上の「同期」を1タップ</h4>
-          <p>アプリの右上にある<strong>「↻ 同期」</strong>を押すと自動でレシピ帳にキレイに並びます！</p>
+          <h4>アプリで1タップ保存</h4>
+          <p>レシピ帳の<strong>「📋 コピーから即登録」</strong>を押すと自動で材料・手順に整理され、そのままGoogleドライブへ保存されます！</p>
         </div>
       </div>
 
       <div class="callout tip">
-        <strong>💡 何百件登録してもずっと軽い仕組み</strong><br />
-        アプリ内キャッシュ＋Googleドライブの高速インデックス（<code>_index.json</code>）により、普段アプリを開くときはロード待ちゼロでサクッと開きます。新しくGeminiから登録したときだけ「↻ 同期」を押せばOKです。
+        <strong>💡 共有フォルダ「レシピ集」からの自動取り込みも併用OK！</strong><br />
+        これまで通り Googleドライブの共有フォルダ <code>レシピ集</code> へGoogleドキュメントを保存して右上の <strong>「↻ 同期」</strong> を押す方法もそのまま使えます。また、画像なし・高速キャッシュ対応なので何百件増えても0秒でサクサク開きます。
       </div>
 
       <div class="page-foot">
@@ -558,25 +558,25 @@
         <strong>🍳 パターンA：冷蔵庫の食材・気分から作る</strong><br />
         専用スキルに「鶏もも肉となすで15分で作れるメイン教えて」と相談 → 作って美味しかったら<br />
         <strong>「登録して（星5、黒胡椒多めが最高）」</strong><br />
-        → 共有フォルダ <strong>「レシピ集」</strong> へGoogleドキュメント保存 → アプリ右上の「↻ 同期」！
+        → 回答を <strong>コピー</strong> → レシピ帳アプリの <strong>「📋 コピーから即登録」</strong> をタップして保存！
       </div>
 
       <div class="callout warn">
         <strong>🌐 パターンB：クックパッドやWebサイトのレシピ</strong><br />
         クックパッド等のURLやレシピ文章を専用スキルに貼って<br />
         <strong>「これレシピ帳用にまとめて（出典：クックパッド）」</strong><br />
-        → 共有フォルダ <strong>「レシピ集」</strong> へ保存 → アプリ右上の「↻ 同期」！
+        → 回答を <strong>コピー</strong> → アプリの <strong>「📋 コピーから即登録」</strong> で3秒保存！
       </div>
 
       <div class="callout tip">
         <strong>📸 パターンC：スーパーのチラシ・料理本・手書きメモ</strong><br />
         スマホカメラで写真を撮って専用スキルに添付し<br />
         <strong>「この写真を読み取ってレシピ帳用にまとめて（出典：チラシ）」</strong><br />
-        → 共有フォルダ <strong>「レシピ集」</strong> へ保存 → アプリ右上の「↻ 同期」！
+        → 回答を <strong>コピー</strong> → アプリの <strong>「📋 コピーから即登録」</strong> で3秒保存！
       </div>
 
       <p style="font-size:12px; color:#78716c; margin:10px 0 0;">
-        ※エクスポートせずすぐ入れたいときは、アプリ下部の <strong>「＋ 登録」</strong> タブから文章をコピペして自動整理保存もできます（API不要・無料）。
+        ※「レシピ集」フォルダへGoogleドキュメントを保存して右上の「↻ 同期」で取り込む方法も引き続き使えます。
       </p>
 
       <div class="page-foot">
@@ -593,37 +593,26 @@
       <div class="page-head">
         <div>
           <div class="page-chapter">CHAPTER 04</div>
-          <h2 class="page-title">料理写真の追加 ＆ 調理モードの使い方</h2>
+          <h2 class="page-title">調理モード ＆ 10秒検索の使い方</h2>
         </div>
         <span class="page-num-badge">P.5 / 6</span>
       </div>
 
-      <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">📷 料理写真（Gemini生成画像・実物写真）の追加</h3>
-      <p style="font-size:12.5px; color:#57534e; margin:0 0 8px;">
-        写真は自動で軽量圧縮してGoogleドライブに保存されるため、スマホのカメラ写真でもサクサク登録できます。
-      </p>
-      <div class="steps-grid">
-        <div class="step-card">
-          <span class="step-tag">自動合体（おすすめ）</span>
-          <h4>「レシピ集」に画像を入れるだけ</h4>
-          <p>Geminiで作った画像をそのまま共有フォルダ <strong>「レシピ集」</strong> へ保存（共有）して「↻ 同期」を押すと、ファイル名を変えなくても自動でレシピ写真に合体します！（あとから入れてもOK）</p>
-        </div>
-        <div class="step-card green">
-          <span class="step-tag">アプリから直接</span>
-          <h4>詳細画面から1タップ追加</h4>
-          <p>レシピ詳細画面の <strong>「📷 写真」</strong> からスマホの写真を選んでもすぐ追加できます（自動軽量圧縮）。</p>
-        </div>
-      </div>
-
-      <h3 style="font-size:14.5px; color:var(--navy); margin:16px 0 6px;">👨‍🍳 料理中に便利な機能</h3>
+      <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">👨‍🍳 料理中に便利な機能</h3>
       <ul class="box-list">
         <li><strong>🔍 10秒横断検索</strong>：「キャベツ」「チラシ」「時短」などで料理名・材料・タグ・出典を一括検索。カテゴリチップでもすぐ絞り込めます。</li>
         <li><strong>✅ 材料＆手順タップチェック</strong>：調理中に用意した<strong>材料をタップすると取り消し線</strong>、終わった<strong>手順番号をタップすると完了チェック</strong>が付きます。</li>
         <li><strong>📝 感想メモの自動保存</strong>：詳細画面のメモ欄に「次は少し甘めに」などと書くだけで、自動でGoogleドライブへ保存されます。</li>
+        <li><strong>❤️ お気に入り＆星評価</strong>：よく作る定番レシピはハートを付けておくと、下の「お気に入り」タブからすぐ呼び出せます。</li>
       </ul>
 
+      <div class="callout info" style="margin-top:14px;">
+        <strong>📷 実物写真を残したいときだけ（任意）</strong><br />
+        普段は軽くて見やすい画像なし表示ですが、「せっかく上手に作れたから写真を残したい！」というときだけ、レシピ詳細画面の右上にある小さな <strong>📷 ボタン</strong> からスマホ写真を1タップで添付できます。
+      </div>
+
       <div class="page-foot">
-        <span class="foot-meta">4. 写真＆調理モード</span>
+        <span class="foot-meta">4. 調理モード＆検索</span>
         <span class="nav-btns">
           <button type="button" class="tbtn" onclick="goPage(3)">◀ 前へ</button>
           <button type="button" class="tbtn active" onclick="goPage(5)">次へ：困ったとき ▶</button>
@@ -691,18 +680,18 @@
     let allMode = false;
 
     const SKILL_PROMPT_TEXT = `あなたは家族専用の「レシピ作成、レシピ登録」アシスタントです。
-ユーザーの毎日の料理づくりを助け、美味しかったレシピを Google ドキュメントにエクスポートするだけで自動登録できる形式にまとめる役割を担います。
+ユーザーの毎日の料理づくりを助け、美味しかったレシピをそのままレシピ帳へ自動登録できる形式にまとめる役割を担います。
 また、ユーザーとの過去のやり取りから好みを類推し、好みに合ったレシピを提示します。
 
 ## 対応できる3つの依頼パターン
-1. 食材・気分からレシピ提案（可能なら完成イメージの料理画像も生成）
+1. 食材・気分からレシピ提案
 2. クックパッド・WebレシピのURLや文章を読み込んで整理
 3. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
 
 ## 会話の進め方
 - 普段の相談中は親しみやすく簡潔に日本語で応答する。
-- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力し、あわせて完成イメージの料理画像も1枚生成する。
-- Googleドライブ内の「レシピ集」フォルダに登録（エクスポート／保存）する（画像も「レシピ集」フォルダへ保存しておくと自動でレシピに紐付きます）。
+- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する（料理画像の生成は不要）。
+- 出力後、「この回答をコピーしてレシピ帳アプリの『📋 コピーから即登録』を押すと3秒で登録できます！（Googleドライブの『レシピ集』へ保存してもOKです）」と一言添える。
 
 ## 【登録用フォーマット】（厳守）
 ※1行目は必ず # [レシピ帳] 料理名 で始めること。
@@ -717,7 +706,6 @@
 - 評価: （1〜5の半角数字。指定がなければ 5）
 - タグ: （カンマ区切りで3〜5個）
 - 出典: （Gemini / クックパッド / チラシ / 料理本 など）
-- 登録者: （指定があれば記載）
 - メモ: （感想や次回の改善ポイント）
 
 ## 材料

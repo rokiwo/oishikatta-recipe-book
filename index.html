@@ -153,12 +153,17 @@
           <!-- カテゴリチップ -->
           <div id="category-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
 
-          <!-- 件数 & 手入力追加 -->
-          <div class="flex items-center justify-between text-xs text-stone-500 px-0.5">
+          <!-- 件数 & クイック登録アクション -->
+          <div class="flex items-center justify-between gap-2 text-xs text-stone-500 px-0.5">
             <span id="recipe-count-label">0件のレシピ</span>
-            <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-orange-600 font-bold active:scale-95 transition py-1 px-2 rounded-lg hover:bg-orange-50">
-              ＋ 手入力で追加
-            </button>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="quickImportFromClipboard()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow-sm active:scale-95 transition">
+                📋 コピーから即登録
+              </button>
+              <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-stone-600 font-bold hover:text-orange-600 active:scale-95 transition py-1.5 px-2 rounded-xl bg-white border border-stone-200">
+                ＋手入力
+              </button>
+            </div>
           </div>
 
           <!-- レシピカードグリッド -->
@@ -199,21 +204,21 @@
                   <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">1</span>
                   <span class="text-xs font-bold text-stone-800">専用スキルに相談・読込</span>
                 </div>
-                <p class="text-xs text-stone-600 leading-relaxed">食材相談、クックパッドのURL/文章、スーパーのチラシ写真を専用スキルに送ります（過去の好みも学習！）。</p>
+                <p class="text-xs text-stone-600 leading-relaxed">食材相談、クックパッドURL、スーパーのチラシ写真を専用スキルに送ります（過去の好みも学習！）。</p>
               </div>
               <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
                 <div class="flex items-center gap-2 mb-1">
                   <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">2</span>
-                  <span class="text-xs font-bold text-stone-800">「レシピ集」へ保存</span>
+                  <span class="text-xs font-bold text-stone-800">回答を「コピー」（0.5秒）</span>
                 </div>
-                <p class="text-xs text-stone-600 leading-relaxed">「登録して」と伝え、Googleドライブの共有フォルダ<strong>「レシピ集」</strong>へGoogleドキュメントとして保存します（画像も同フォルダへ置けば自動紐付け！）。</p>
+                <p class="text-xs text-stone-600 leading-relaxed">「登録して」で出た回答を<strong>コピー</strong>するだけ！エクスポート待ち時間ゼロです（※「レシピ集」フォルダ同期も併用可）。</p>
               </div>
               <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
                 <div class="flex items-center gap-2 mb-1">
                   <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
-                  <span class="text-xs font-bold text-stone-800">「同期」1タップで自動登録</span>
+                  <span class="text-xs font-bold text-stone-800">「コピーから即登録」1タップ</span>
                 </div>
-                <p class="text-xs text-stone-600 leading-relaxed">右上の<strong>「↻ 同期」</strong>を押すと自動でレシピ帳にキレイに並びます！</p>
+                <p class="text-xs text-stone-600 leading-relaxed">アプリの<strong>「📋 コピーから即登録」</strong>を押すと自動で材料・手順に整理されて3秒で保存完了！</p>
               </div>
             </div>
 
@@ -238,38 +243,32 @@
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h3 class="text-base font-bold text-stone-800">📝 今すぐコピペで登録（API不要・無料）</h3>
-                <p class="text-xs text-stone-500 mt-0.5">Geminiやクックパッドの文章を貼るだけで自動整理して保存できます。</p>
+                <h3 class="text-base font-bold text-stone-800">⚡ コピーしたレシピを爆速登録（無料・$0）</h3>
+                <p class="text-xs text-stone-500 mt-0.5">Geminiの回答をコピーしたら、下のボタンを押すだけで自動整理されます。</p>
               </div>
               <button type="button" onclick="insertSamplePasteText()" class="shrink-0 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
                 サンプル入力
               </button>
             </div>
 
+            <button type="button" onclick="quickImportFromClipboard()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-sm font-bold shadow-md active:scale-[0.99] transition">
+              📋 クリップボードから1タップで自動整理して保存へ
+            </button>
+
             <textarea
               id="paste-textarea"
-              rows="6"
-              placeholder="ここにGeminiが出力したレシピ文章を貼り付けてください..."
+              rows="5"
+              placeholder="自動貼り付けが使えないブラウザの場合は、ここに長押しで貼り付けて下のボタンを押してください..."
               class="w-full p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
             ></textarea>
 
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div class="flex items-center gap-2">
-                <label class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
-                  <span>📷 Geminiの料理画像も添付</span>
-                  <input id="paste-photo-input" type="file" accept="image/*" class="hidden" onchange="handlePastePhotoSelect(event)" />
-                </label>
-                <span id="paste-photo-status" class="text-xs text-emerald-700 font-bold hidden">画像セット済 ✓</span>
-              </div>
-
-              <div class="flex items-center gap-2 w-full sm:w-auto">
-                <button type="button" onclick="openSaveModal(null, true)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
-                  ゼロから手入力
-                </button>
-                <button type="button" onclick="parseAndOpenSaveModal()" class="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-sm active:scale-95 transition">
-                  ✨ 自動整理して保存へ
-                </button>
-              </div>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openSaveModal(null, true)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
+                ゼロから手入力
+              </button>
+              <button type="button" onclick="parseAndOpenSaveModal()" class="flex-1 px-5 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-sm font-bold shadow-sm active:scale-95 transition">
+                ✨ 貼り付けた文章を整理して保存へ
+              </button>
             </div>
           </div>
         </section>
@@ -327,18 +326,6 @@
         </div>
 
         <div>
-          <label class="block text-xs font-bold text-stone-600 mb-1.5">料理写真（Geminiで作った画像・スマホ写真）</label>
-          <div id="save-photo-preview-wrap" class="hidden relative mb-2 rounded-2xl overflow-hidden border border-stone-200 bg-stone-100">
-            <img id="save-photo-preview" src="" alt="料理写真プレビュー" class="w-full h-44 object-cover" />
-            <button type="button" onclick="clearSavePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-xl bg-stone-900/75 text-white text-xs font-bold">外す</button>
-          </div>
-          <label class="w-full py-2.5 px-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:bg-orange-50 flex items-center justify-center gap-2 text-xs font-bold text-stone-700">
-            <span>📷 写真を選ぶ（自動で軽量圧縮されます）</span>
-            <input id="save-photo-input" type="file" accept="image/*" class="hidden" onchange="handleSavePhotoSelect(event)" />
-          </label>
-        </div>
-
-        <div>
           <label class="block text-xs font-bold text-stone-600 mb-1">次回の改善・感想メモ</label>
           <textarea id="save-memo" rows="2" placeholder="例：黒胡椒を多めに振ると最高！" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"></textarea>
         </div>
@@ -387,6 +374,17 @@
               <label class="block text-[11px] font-bold text-stone-500 mb-1">作り方（1行に1ステップ）</label>
               <textarea id="save-steps" rows="4" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs leading-relaxed"></textarea>
             </div>
+            <div>
+              <label class="block text-[11px] font-bold text-stone-500 mb-1">料理写真（必要な場合のみ・任意）</label>
+              <div id="save-photo-preview-wrap" class="hidden relative mb-2 rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
+                <img id="save-photo-preview" src="" alt="料理写真プレビュー" class="w-full h-36 object-cover" />
+                <button type="button" onclick="clearSavePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-stone-900/75 text-white text-xs font-bold">外す</button>
+              </div>
+              <label class="w-full py-2 px-3 rounded-xl border border-dashed border-stone-300 bg-white hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-bold text-stone-600">
+                <span>📷 実物写真を添付（任意）</span>
+                <input id="save-photo-input" type="file" accept="image/*" class="hidden" onchange="handleSavePhotoSelect(event)" />
+              </label>
+            </div>
           </div>
         </details>
       </div>
@@ -403,15 +401,15 @@
     <div class="modal-sheet bg-white w-full md:max-w-2xl max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
       <div id="detail-scroll" class="overflow-y-auto flex-1">
         <div class="relative">
-          <div id="detail-hero" class="w-full h-56 sm:h-64 bg-stone-100 flex items-center justify-center overflow-hidden"></div>
+          <div id="detail-hero" class="w-full bg-stone-100 flex items-center justify-center overflow-hidden"></div>
           <div class="absolute top-3 left-3 right-3 flex items-center justify-between">
-            <button type="button" onclick="closeModal('detail-modal')" class="w-10 h-10 rounded-full bg-white/95 text-stone-700 shadow font-bold flex items-center justify-center active:scale-95">✕</button>
+            <button type="button" onclick="closeModal('detail-modal')" class="w-9 h-9 rounded-full bg-white/95 text-stone-700 shadow font-bold flex items-center justify-center active:scale-95">✕</button>
             <div class="flex items-center gap-2">
-              <label class="px-3.5 h-10 rounded-full bg-white/95 text-stone-700 shadow flex items-center gap-1 text-xs font-bold active:scale-95">
-                <span>📷 写真</span>
+              <label class="w-9 h-9 rounded-full bg-white/90 text-stone-600 shadow flex items-center justify-center text-sm active:scale-95" title="実物写真を添付（任意）">
+                <span>📷</span>
                 <input id="detail-photo-input" type="file" accept="image/*" class="hidden" onchange="handleDetailPhotoUpload(event)" />
               </label>
-              <button type="button" id="detail-fav-btn" onclick="toggleDetailFavorite()" class="w-10 h-10 rounded-full bg-white/95 shadow flex items-center justify-center text-lg active:scale-95"></button>
+              <button type="button" id="detail-fav-btn" onclick="toggleDetailFavorite()" class="w-9 h-9 rounded-full bg-white/95 shadow flex items-center justify-center text-base active:scale-95"></button>
             </div>
           </div>
         </div>
@@ -431,17 +429,6 @@
               <span id="detail-savedAt" class="text-[11px] text-stone-400"></span>
             </div>
             <div id="detail-tags" class="flex flex-wrap gap-1.5 mt-3"></div>
-          </div>
-
-          <div id="detail-no-photo-cta" class="hidden bg-orange-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-            <div class="text-xs">
-              <p class="font-bold text-stone-800">まだ料理写真が登録されていません</p>
-              <p class="text-stone-600">Geminiで作った画像や食卓の写真を1タップで追加できます。</p>
-            </div>
-            <label class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95">
-              写真を追加
-              <input type="file" accept="image/*" class="hidden" onchange="handleDetailPhotoUpload(event)" />
-            </label>
           </div>
 
           <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
@@ -560,7 +547,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.6（フォルダ画像自動合体対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v3.0（画像なし軽量UI・コピー即登録対応）</p>
       </div>
     </div>
   </div>
@@ -635,18 +622,18 @@
     };
 
     const SKILL_PROMPT_TEXT = `あなたは家族専用の「レシピ作成、レシピ登録」アシスタントです。
-ユーザーの毎日の料理づくりを助け、美味しかったレシピを Google ドキュメントにエクスポートするだけで自動登録できる形式にまとめる役割を担います。
+ユーザーの毎日の料理づくりを助け、美味しかったレシピをそのままレシピ帳へ自動登録できる形式にまとめる役割を担います。
 また、ユーザーとの過去のやり取りから好みを類推し、好みに合ったレシピを提示します。
 
 ## 対応できる3つの依頼パターン
-1. 食材・気分からレシピ提案（可能なら完成イメージの料理画像も生成）
+1. 食材・気分からレシピ提案
 2. クックパッド・WebレシピのURLや文章を読み込んで整理
 3. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
 
 ## 会話の進め方
 - 普段の相談中は親しみやすく簡潔に日本語で応答する。
-- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力し、あわせて完成イメージの料理画像も1枚生成する。
-- Googleドライブ内の「レシピ集」フォルダに登録（エクスポート／保存）する（画像も「レシピ集」フォルダへ保存しておくと自動でレシピに紐付きます）。
+- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する（料理画像の生成は不要）。
+- 出力後、「この回答をコピーしてレシピ帳アプリの『📋 コピーから即登録』を押すと3秒で登録できます！（Googleドライブの『レシピ集』へ保存してもOKです）」と一言添える。
 
 ## 【登録用フォーマット】（厳守）
 ※1行目は必ず # [レシピ帳] 料理名 で始めること。
@@ -661,7 +648,6 @@
 - 評価: （1〜5の半角数字。指定がなければ 5）
 - タグ: （カンマ区切りで3〜5個）
 - 出典: （Gemini / クックパッド / チラシ / 料理本 など）
-- 登録者: （指定があれば記載）
 - メモ: （感想や次回の改善ポイント）
 
 ## 材料
@@ -1100,39 +1086,45 @@
         const grad = CATEGORY_GRADIENTS[r.category] || CATEGORY_GRADIENTS['主菜'];
         const stars = '★'.repeat(r.rating || 5) + '<span class="text-stone-300">' + '★'.repeat(5 - (r.rating || 5)) + '</span>';
         const fallbackUrl = r.photoFileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(r.photoFileId)}&sz=w1000` : '';
+        const tagPills = (r.tags || []).slice(0, 3).map(t => `<span class="px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500 text-[10px] font-medium">#${escapeHtml(t)}</span>`).join('');
 
-        const mediaHtml = r.photoUrl
-          ? `<img src="${escapeHtml(r.photoUrl)}" alt="${escapeHtml(r.title)}" loading="lazy"
-               data-fallback="${escapeHtml(fallbackUrl)}"
-               onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')"
-               class="w-full h-full object-cover" />`
-          : `<div class="w-full h-full bg-gradient-to-br ${grad} flex flex-col items-center justify-center">
-               <span class="text-4xl">${escapeHtml(r.emoji || '🍽️')}</span>
-               <span class="text-[10px] font-bold text-stone-600/80 mt-1">写真未設定</span>
+        // 写真が登録されている場合のみ写真ヘッダー、通常（画像なし）は絵文字＆カテゴリカラーのスッキリ見やすいヘッダー
+        const headerHtml = r.photoUrl
+          ? `<div class="relative aspect-[16/10] bg-stone-100 overflow-hidden">
+               <img src="${escapeHtml(r.photoUrl)}" alt="${escapeHtml(r.title)}" loading="lazy"
+                 data-fallback="${escapeHtml(fallbackUrl)}"
+                 onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')"
+                 class="w-full h-full object-cover" />
+               <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-sm active:scale-90">${r.isFavorite ? '❤️' : '🤍'}</button>
+               <div class="absolute bottom-2 left-2 flex items-center gap-1">
+                 <span class="px-2 py-0.5 rounded-full bg-stone-900/70 text-white text-[10px] font-bold">⏱ ${escapeHtml(r.cookTime || '15分')}</span>
+               </div>
+             </div>`
+          : `<div class="relative px-3.5 pt-3 pb-2.5 bg-gradient-to-br ${grad} flex items-center justify-between gap-2">
+               <div class="flex items-center gap-2 min-w-0">
+                 <span class="w-10 h-10 rounded-2xl bg-white/90 shadow-sm flex items-center justify-center text-2xl shrink-0">${escapeHtml(r.emoji || '🍽️')}</span>
+                 <div class="min-w-0">
+                   <span class="block text-[10px] font-bold text-stone-700">${escapeHtml(r.category || '主菜')}</span>
+                   <span class="block text-[10px] font-semibold text-stone-600">⏱ ${escapeHtml(r.cookTime || '15分')}</span>
+                 </div>
+               </div>
+               <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="w-8 h-8 rounded-full bg-white/90 shadow-sm flex items-center justify-center text-sm shrink-0 active:scale-90">${r.isFavorite ? '❤️' : '🤍'}</button>
              </div>`;
 
         return `
           <article onclick="openDetailModal('${escapeJs(r.id)}')" class="cursor-pointer bg-white rounded-2xl md:rounded-3xl border border-stone-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col active:scale-[0.98]">
-            <div class="relative aspect-[4/3] bg-stone-100 overflow-hidden">
-              ${mediaHtml}
-              <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-sm active:scale-90">
-                ${r.isFavorite ? '❤️' : '🤍'}
-              </button>
-              <div class="absolute bottom-2 left-2 flex items-center gap-1">
-                <span class="px-2 py-0.5 rounded-full bg-stone-900/70 text-white text-[10px] font-bold">${escapeHtml(r.cookTime || '15分')}</span>
-                ${r.source ? `<span class="px-2 py-0.5 rounded-full bg-white/90 text-stone-700 text-[10px] font-bold">${escapeHtml(r.source)}</span>` : ''}
-              </div>
-            </div>
-            <div class="p-3 flex-1 flex flex-col justify-between gap-1.5">
+            ${headerHtml}
+            <div class="p-3 flex-1 flex flex-col justify-between gap-2">
               <div>
-                <div class="flex items-center justify-between gap-1 mb-0.5">
-                  <span class="text-[10px] font-bold text-orange-600">${escapeHtml(r.category || '主菜')}</span>
-                </div>
                 <h3 class="text-xs md:text-sm font-bold text-stone-800 leading-snug line-clamp-2">${escapeHtml(r.title)}</h3>
+                ${tagPills ? `<div class="flex flex-wrap gap-1 mt-1.5">${tagPills}</div>` : ''}
               </div>
               <div>
-                <div class="text-xs text-amber-400 leading-none mb-1">${stars}</div>
-                <p class="text-[11px] text-stone-500 line-clamp-2 leading-relaxed">${escapeHtml(r.memo || '感想メモを追加できます')}</p>
+                <div class="flex items-center justify-between gap-1 mb-1">
+                  <span class="text-xs text-amber-400 leading-none">${stars}</span>
+                  ${r.source ? `<span class="text-[10px] font-bold text-stone-400">${escapeHtml(r.source)}</span>` : ''}
+                </div>
+                <p class="text-[11px] text-stone-500 line-clamp-2 leading-relaxed">${escapeHtml(r.memo || 'タップして材料・作り方をみる')}</p>
               </div>
             </div>
           </article>
@@ -1201,15 +1193,26 @@
       showToast('サンプル文章を入れました！', 'info');
     }
 
-    async function handlePastePhotoSelect(event) {
-      const file = event.target.files && event.target.files[0];
-      if (!file) return;
+    async function quickImportFromClipboard() {
       try {
-        state.pastePhotoDataUrl = await compressImageToDataUrl(file, 1200, 0.82);
-        document.getElementById('paste-photo-status').classList.remove('hidden');
-        showToast('画像を添付しました（自動圧縮済）', 'success');
+        if (!navigator.clipboard || !navigator.clipboard.readText) {
+          throw new Error('clipboard_unavailable');
+        }
+        const text = (await navigator.clipboard.readText()).trim();
+        if (!text) {
+          showToast('クリップボードが空です。Geminiでレシピをコピーしてから押してください', 'info');
+          return;
+        }
+        document.getElementById('paste-textarea').value = text;
+        const parsed = parseRecipeTextLocally(text);
+        openSaveModal(parsed, true);
+        showToast('コピーしたレシピを自動整理しました！内容を見て保存してください', 'success');
       } catch (err) {
-        showToast('画像の読み込みに失敗しました', 'error');
+        // Safari等でクリップボード自動読取が拒否された場合は登録タブの貼り付け欄へ誘導
+        switchTab('guide');
+        const ta = document.getElementById('paste-textarea');
+        if (ta) ta.focus();
+        showToast('下の枠を長押しして「ペースト」し、整理ボタンを押してください', 'info');
       }
     }
 
@@ -1220,7 +1223,6 @@
         return;
       }
       const parsed = parseRecipeTextLocally(raw);
-      if (state.pastePhotoDataUrl) parsed.photoDataUrl = state.pastePhotoDataUrl;
       openSaveModal(parsed, true);
     }
 
@@ -1423,7 +1425,6 @@
 
         document.getElementById('paste-textarea').value = '';
         state.pastePhotoDataUrl = '';
-        document.getElementById('paste-photo-status').classList.add('hidden');
 
         closeModal('save-modal');
         if (state.detailRecipeId && existing && existing.id === state.detailRecipeId) openDetailModal(existing.id);
@@ -1463,11 +1464,11 @@
       const fallbackUrl = r.photoFileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(r.photoFileId)}&sz=w1000` : '';
 
       if (r.photoUrl) {
+        hero.className = 'w-full h-52 sm:h-60 bg-stone-100 flex items-center justify-center overflow-hidden';
         hero.innerHTML = `<img src="${escapeHtml(r.photoUrl)}" alt="${escapeHtml(r.title)}" data-fallback="${escapeHtml(fallbackUrl)}" onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')" class="w-full h-full object-cover" />`;
-        document.getElementById('detail-no-photo-cta').classList.add('hidden');
       } else {
-        hero.innerHTML = `<div class="w-full h-full bg-gradient-to-br ${grad} flex flex-col items-center justify-center"><span class="text-6xl">${escapeHtml(r.emoji || '🍽️')}</span></div>`;
-        document.getElementById('detail-no-photo-cta').classList.remove('hidden');
+        hero.className = `w-full h-24 bg-gradient-to-br ${grad} flex items-center justify-center overflow-hidden`;
+        hero.innerHTML = `<span class="text-5xl drop-shadow-sm">${escapeHtml(r.emoji || '🍽️')}</span>`;
       }
 
       document.getElementById('detail-category').textContent = r.category || '主菜';
