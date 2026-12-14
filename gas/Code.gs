@@ -381,7 +381,7 @@ function loadAllRecipes_(folder, forceRebuild) {
     if (indexFile) {
       try {
         const cached = JSON.parse(indexFile.getBlob().getDataAsString('UTF-8'));
-        if (Array.isArray(cached)) {
+        if (Array.isArray(cached) && cached.length > 0) {
           return cached;
         }
       } catch (err) {
@@ -731,6 +731,7 @@ function syncFromDriveDocs_() {
 
   if (ledgerDirty) {
     saveImportLedger_(dataFolder, ledger);
+    rebuildIndexCache_(dataFolder);
   }
 
   return { syncedCount: syncedCount, errors: errors };
