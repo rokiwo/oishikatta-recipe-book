@@ -1,0 +1,20 @@
+{
+  "name": "おいしかったレシピ帳",
+  "short_name": "レシピ帳",
+  "description": "Geminiで作った美味しいレシピをGoogleドライブに自動保存して家族で共有できるレシピ帳",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF8F5",
+  "theme_color": "#F97316",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="#FFF7ED" opacity="0.96"/>
+  <circle cx="256" cy="256" r="136" fill="none" stroke="#FDBA74" stroke-width="10" stroke-dasharray="14 10"/>
+  <!-- フォークとナイフ -->
+  <g fill="#EA580C">
+    <path d="M196 156c-6 0-10 4-10 10v56c0 18 11 33 27 38v96c0 9 7 16 16 16s16-7 16-16v-96c16-5 27-20 27-38v-56c0-6-4-10-10-10s-10 4-10 10v44h-13v-44c0-6-4-10-10-10s-10 4-10 10v44h-13v-44c0-6-4-10-10-10z" transform="translate(-32,0)"/>
+    <path d="M312 156c-22 0-38 22-38 56v42c0 11 9 20 20 20h6v82c0 9 7 16 16 16s16-7 16-16V172c0-9-7-16-20-16z" transform="translate(8,0)"/>
+  </g>
+</svg>
