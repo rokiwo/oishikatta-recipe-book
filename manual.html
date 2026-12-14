@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F97316" />
+  <title>使い方マニュアル｜おいしかったレシピ帳</title>
+
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['"Noto Sans JP"', 'system-ui', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    html { scroll-behavior: smooth; }
+    body {
+      background-color: #FAF8F5;
+      font-family: 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="text-stone-800 pb-16 selection:bg-orange-200 selection:text-orange-900">
+
+  <!-- 上部ヘッダー -->
+  <header class="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-stone-200">
+    <div class="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+      <a href="./index.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm active:scale-95 transition">
+        <span>←</span>
+        <span>レシピ帳に戻る</span>
+      </a>
+      <h1 class="text-sm sm:text-base font-bold text-stone-800">📖 使い方マニュアル</h1>
+      <span class="w-16 sm:w-24"></span>
+    </div>
+  </header>
+
+  <main class="max-w-3xl mx-auto px-4 pt-5 space-y-6">
+
+    <!-- ヒーロー -->
+    <section class="bg-gradient-to-br from-orange-500 to-amber-500 text-white rounded-3xl p-5 sm:p-6 shadow-md">
+      <p class="text-xs font-bold opacity-90 mb-1">夫婦で共有・API課金ゼロ（$0）</p>
+      <h2 class="text-xl sm:text-2xl font-bold leading-snug mb-2">おいしかったレシピ帳<br class="sm:hidden" /> かんたんガイド</h2>
+      <p class="text-xs sm:text-sm opacity-95 leading-relaxed">
+        普段のスマホの <strong>Gemini</strong> で作ったレシピや、クックパッド・スーパーのチラシ写真を「Googleドキュメントにエクスポート」するだけで、自動で家族のレシピ帳にたまります。
+      </p>
+    </section>
+
+    <!-- 目次ジャンプチップ -->
+    <nav class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
+      <a href="#flow" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">1. 全体の仕組み</a>
+      <a href="#setup" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">2. はじめの準備</a>
+      <a href="#register" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">3. 毎日の登録方法</a>
+      <a href="#photo" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">4. 料理写真の追加</a>
+      <a href="#app" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">5. 便利な使い方</a>
+      <a href="#faq" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">6. 困ったとき</a>
+    </nav>
+
+    <!-- 1. 全体の仕組み -->
+    <section id="flow" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-4">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">1</span>
+        全体の仕組み（たった3ステップ）
+      </h3>
+
+      <div class="space-y-2.5 text-xs sm:text-sm">
+        <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100 flex items-start gap-3">
+          <span class="text-2xl leading-none">💬</span>
+          <div>
+            <p class="font-bold text-stone-800">① 普段の Gemini（専用Gem）でレシピを作る</p>
+            <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">冷蔵庫の食材相談、クックパッドURL、スーパーのチラシ写真どれでもOK！</p>
+          </div>
+        </div>
+        <div class="text-center text-stone-400 font-bold text-xs">↓</div>
+        <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100 flex items-start gap-3">
+          <span class="text-2xl leading-none">📄</span>
+          <div>
+            <p class="font-bold text-stone-800">② 「Googleドキュメントにエクスポート」をタップ</p>
+            <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">美味しかったら「レシピ帳用にまとめて」と伝え、回答下のエクスポートを押すだけ（※奥様アカウントの場合は共有フォルダへ移動）。</p>
+          </div>
+        </div>
+        <div class="text-center text-stone-400 font-bold text-xs">↓</div>
+        <div class="bg-emerald-50 rounded-2xl p-3.5 border border-emerald-200 flex items-start gap-3">
+          <span class="text-2xl leading-none">📱</span>
+          <div>
+            <p class="font-bold text-emerald-900">③ レシピ帳アプリを開く（または「同期」をタップ）</p>
+            <p class="text-xs text-emerald-800 mt-0.5 leading-relaxed">自動でレシピが取り込まれ、料理名・材料・手順・評価・メモが綺麗に整理されて並びます！</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. はじめの準備 -->
+    <section id="setup" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-5">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">2</span>
+        はじめの準備（初回1回だけ）
+      </h3>
+
+      <!-- Step 2-1 -->
+      <div class="space-y-2">
+        <h4 class="text-sm font-bold text-stone-800">① スマホのホーム画面に追加（アプリ化）</h4>
+        <ul class="text-xs text-stone-600 space-y-1.5 list-disc pl-5 leading-relaxed">
+          <li><strong>iPhone（Safari）</strong>：画面下の共有ボタン（□↑）→「ホーム画面に追加」</li>
+          <li><strong>Android（Chrome）</strong>：右上のメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」</li>
+        </ul>
+      </div>
+
+      <!-- Step 2-2 -->
+      <div class="space-y-2 pt-3 border-t border-stone-100">
+        <h4 class="text-sm font-bold text-stone-800">② Googleドライブと連携する</h4>
+        <ol class="text-xs text-stone-600 space-y-1.5 list-decimal pl-5 leading-relaxed">
+          <li>アプリ画面の下（または右上）の <strong>「設定」</strong> をタップ。</li>
+          <li>合言葉（パスコード）に初期値 <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold text-stone-800">recipe2026</code> を入力。</li>
+          <li><strong>「保存してドライブと同期する」</strong> をタップすれば完了！（次回からは自動で同期されます）</li>
+        </ol>
+      </div>
+
+      <!-- Step 2-3 -->
+      <div class="space-y-2.5 pt-3 border-t border-stone-100">
+        <h4 class="text-sm font-bold text-stone-800">③ 夫婦それぞれの Gemini に「専用Gem」を作る</h4>
+        <p class="text-xs text-stone-600 leading-relaxed">
+          これを作っておくと、毎回フォーマットを指定しなくても一発で自動取り込みできる形式にしてくれます。
+        </p>
+        <ol class="text-xs text-stone-600 space-y-1.5 list-decimal pl-5 leading-relaxed">
+          <li>下のボタンから <strong>専用Gemプロンプトをコピー</strong> する。</li>
+          <li>Gemini アプリ（またはブラウザ版 Gemini）のメニュー → <strong>「Gemマネージャー」→「新しいGem」</strong> を開く。</li>
+          <li>名前を <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold">おいしかったレシピ帳</code> にして、カスタム指示欄に貼り付けて保存！</li>
+        </ol>
+        <button type="button" onclick="copyGemPrompt()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
+          📋 専用Gemプロンプトをコピーする
+        </button>
+      </div>
+
+      <!-- Step 2-4 -->
+      <div class="space-y-2 pt-3 border-t border-stone-100">
+        <h4 class="text-sm font-bold text-stone-800">④ 奥様アカウントのレシピも一緒に取り込む方法</h4>
+        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-stone-700 space-y-1.5 leading-relaxed">
+          <p><strong>ご主人アカウント</strong>：マイドライブ直下にエクスポートするだけで自動取り込み（フォルダ移動も不要！）。</p>
+          <p><strong>奥様アカウント</strong>：Googleドライブの共有フォルダ <strong>「04_レシピ・料理」</strong> を奥様と「編集者」で共有しておきます。奥様はエクスポートしたドキュメントを「04_レシピ・料理」へ移動するだけで自動取り込みされます！</p>
+          <p class="text-[11px] text-stone-500">※奥様専用の別フォルダを追加したい場合は、そのフォルダをご主人と共有し、GASの「プロジェクトの設定 → スクリプト プロパティ → <code>WATCH_FOLDER_IDS</code>」にフォルダIDを追加すれば何個でも監視できます。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 毎日の登録方法 -->
+    <section id="register" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-4">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">3</span>
+        毎日のレシピ登録（3つのパターン）
+      </h3>
+
+      <div class="space-y-3">
+        <div class="p-4 rounded-2xl bg-orange-50/70 border border-orange-200/80 space-y-1.5">
+          <p class="text-sm font-bold text-orange-900">🍳 パターンA：冷蔵庫の食材・気分から作る</p>
+          <p class="text-xs text-stone-700 leading-relaxed">
+            専用Gemに「鶏もも肉となすで15分で作れるメイン教えて」と相談 → 実際に作って美味しかったら <strong>「レシピ帳用にまとめて（星5、黒胡椒多めが好評、登録者：夫）」</strong> と送信 → 回答下の <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+          </p>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1.5">
+          <p class="text-sm font-bold text-amber-900">🌐 パターンB：クックパッドやWebサイトのレシピ</p>
+          <p class="text-xs text-stone-700 leading-relaxed">
+            クックパッド等のURLや本文を専用Gemに貼り付けて <strong>「これレシピ帳用にまとめて（出典：クックパッド、登録者：嫁）」</strong> と送信 → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+          </p>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-1.5">
+          <p class="text-sm font-bold text-emerald-900">📸 パターンC：スーパーのチラシ・料理本・手書きメモ</p>
+          <p class="text-xs text-stone-700 leading-relaxed">
+            スマホカメラでチラシやレシピ本を撮って専用Gemに添付し <strong>「この写真を読み取ってレシピ帳用にまとめて（出典：チラシ）」</strong> と送信 → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+          </p>
+        </div>
+      </div>
+
+      <p class="text-xs text-stone-500 leading-relaxed">
+        ※エクスポートせずすぐ登録したいときは、アプリ内の <strong>「登録」タブ</strong> にレシピ文章をコピペして「自動整理して保存へ」を押すだけでも登録できます（こちらもAPI不要・無料です）。
+      </p>
+    </section>
+
+    <!-- 4. 料理写真の追加 -->
+    <section id="photo" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-3">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">4</span>
+        料理写真（Gemini生成画像・実物写真）の登録
+      </h3>
+      <p class="text-xs text-stone-600 leading-relaxed">
+        Geminiアプリで「Googleドキュメントにエクスポート」すると、生成した料理画像は含まれないことがあります。写真は次のどちらでもカンタンに追加できます（自動圧縮されるのでスマホの通信も軽いです）。
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
+          <p class="font-bold text-stone-800 mb-1">方法1：アプリから1タップ追加（おすすめ）</p>
+          <p class="text-stone-600 leading-relaxed">Geminiで作った画像をスマホに保存 → レシピ帳で該当レシピを開く → <strong>「📷 写真」</strong> または <strong>「写真を追加」</strong> から選ぶだけ！</p>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
+          <p class="font-bold text-stone-800 mb-1">方法2：Googleドキュメントに貼っておく</p>
+          <p class="text-stone-600 leading-relaxed">エクスポートしたGoogleドキュメントを開いて画像を1枚貼り付けておくと、アプリの「同期」時に自動で吸い出して登録されます。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. アプリの便利な使い方 -->
+    <section id="app" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-3">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">5</span>
+        レシピ帳アプリの便利な使い方
+      </h3>
+      <ul class="text-xs text-stone-600 space-y-2.5 leading-relaxed">
+        <li><strong>🔍 10秒検索＆フィルタ</strong>：検索バーに「キャベツ」「チラシ」「時短」などを入れると料理名・材料・タグ・出典をまとめて検索できます。カテゴリチップや「登録者（夫／嫁）」でも絞り込めます。</li>
+        <li><strong>👨‍🍳 調理モード</strong>：レシピ詳細を開き、用意した<strong>材料をタップすると取り消し線</strong>、終わった<strong>手順の番号をタップすると完了チェック</strong>が付きます。</li>
+        <li><strong>📝 感想メモの自動保存</strong>：レシピ詳細のメモ欄を書き換えると、保存ボタンを押さなくても自動でGoogleドライブに上書き保存されます。</li>
+        <li><strong>↻ 同期ボタン</strong>：アプリを開いたときにも自動取り込みされますが、Geminiからエクスポートした直後にすぐ反映したいときは下の <strong>「同期」</strong> ボタンを1タップしてください。</li>
+      </ul>
+    </section>
+
+    <!-- 6. よくある質問（FAQ） -->
+    <section id="faq" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-3.5">
+      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
+        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">6</span>
+        困ったとき（よくある質問）
+      </h3>
+
+      <details class="bg-stone-50 rounded-2xl border border-stone-200 p-3.5" open>
+        <summary class="text-xs font-bold text-stone-800 cursor-pointer">Q. ドライブ連携したら最初に表示されていた3件が消えた！</summary>
+        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
+          連携前に表示されていた3件は「お試し用のサンプルデータ」です。Googleドライブと連携すると、あなた（ご夫婦）のGoogleドライブ上の実データに切り替わります。<br />
+          ※もし既存のGoogleドキュメント（『塩ちゃんこ鍋の締めレシピ』等）が取り込まれず0件になった場合は、GASの「Googleドキュメント読み取り権限」がまだ許可されていない可能性があります。GAS画面で <code>setupInitialConfig</code> を1回実行して権限を許可したあと、アプリの「同期」を押してください。
+        </p>
+      </details>
+
+      <details class="bg-stone-50 rounded-2xl border border-stone-200 p-3.5">
+        <summary class="text-xs font-bold text-stone-800 cursor-pointer">Q. Geminiからエクスポートしたのにレシピ帳に出てこない</summary>
+        <ul class="text-xs text-stone-600 mt-2 space-y-1 list-disc pl-4 leading-relaxed">
+          <li>アプリの <strong>「同期」</strong> ボタンを押してみてください。</li>
+          <li>ご主人アカウントの場合、ドキュメントのタイトルに <code>[レシピ帳]</code> が入っているか確認してください（または <code>04_レシピ・料理</code> フォルダに入れてください）。</li>
+          <li>奥様アカウントの場合、エクスポートしたドキュメントを共有フォルダ（<code>04_レシピ・料理</code> 等）へ移動したか確認してください。</li>
+        </ul>
+      </details>
+
+      <details class="bg-stone-50 rounded-2xl border border-stone-200 p-3.5">
+        <summary class="text-xs font-bold text-stone-800 cursor-pointer">Q. 合言葉（パスコード）を変更したい</summary>
+        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
+          Google Apps Script 画面の左メニュー「プロジェクトの設定（歯車アイコン）」→ 下部の「スクリプト プロパティ」にある <code>APP_PASSCODE</code> の値を好きな文字に書き換えて保存し、スマホアプリの「設定」でも同じ合言葉を入れ直してください。
+        </p>
+      </details>
+    </section>
+
+    <!-- フッター戻りボタン -->
+    <div class="pt-2 text-center">
+      <a href="./index.html" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md active:scale-95 transition">
+        ← おいしかったレシピ帳に戻る
+      </a>
+    </div>
+  </main>
+
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-emerald-700 text-white text-xs font-bold shadow-lg"></div>
+
+  <script>
+    const GEM_PROMPT_TEXT = `あなたは家族専用の「おいしかったレシピ帳」アシスタントです。
+ユーザー（夫婦）の毎日の料理づくりを助け、美味しかったレシピを Google ドキュメントにエクスポートするだけで自動登録できる形式にまとめる役割を担います。
+
+## 対応できる3つの依頼パターン
+1. 食材・気分からレシピ提案（可能なら完成イメージの料理画像も生成）
+2. クックパッド・WebレシピのURLや文章を読み込んで整理
+3. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
+
+## 会話の進め方
+- 普段の相談中は親しみやすく簡潔に日本語で応答する。
+- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する。
+- 出力後、「右下の共有メニューから『Googleドキュメントにエクスポート』を押すと自動でレシピ帳に登録されます！（奥様アカウントの場合は、エクスポート後に共有フォルダ『04_レシピ・料理』へ移動してください）」と一言添える。
+
+## 【登録用フォーマット】（厳守）
+※1行目は必ず # [レシピ帳] 料理名 で始めること。
+※カテゴリは 主菜 / 副菜 / 汁物 / ご飯・麺 / スイーツ のいずれか1つ。
+
+# [レシピ帳] （料理名）
+
+- カテゴリ: （主菜 / 副菜 / 汁物 / ご飯・麺 / スイーツ）
+- 調理時間: （例: 15分）
+- 人数: （例: 2人分）
+- 絵文字: （例: 🍳）
+- 評価: （1〜5の半角数字。指定がなければ 5）
+- タグ: （カンマ区切りで3〜5個）
+- 出典: （Gemini / クックパッド / チラシ / 料理本 など）
+- 登録者: （指定があれば記載）
+- メモ: （感想や次回の改善ポイント）
+
+## 材料
+
+| 材料 | 分量 |
+| --- | --- |
+| （食材名） | （分量） |
+
+## 作り方
+
+1. （手順1）
+2. （手順2）`;
+
+    async function copyGemPrompt() {
+      try {
+        await navigator.clipboard.writeText(GEM_PROMPT_TEXT);
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = GEM_PROMPT_TEXT;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      const el = document.getElementById('toast');
+      el.textContent = '専用Gemプロンプトをコピーしました！';
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+  </script>
+</body>
+</html>

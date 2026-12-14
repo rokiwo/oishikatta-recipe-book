@@ -574,11 +574,11 @@ function collectCandidateDocs_() {
     }
   });
 
-  // 2. マイドライブ全体から目印付き（[レシピ帳] / 【レシピ帳】）Googleドキュメントを検索
-  //    ※Geminiから「Googleドキュメントにエクスポート」するとマイドライブ直下に作られるため、
-  //      フォルダ移動しなくても自動で拾えるようにする！
+  // 2. マイドライブ全体からタイトルに目印付き（[レシピ帳] / 【レシピ帳】）Googleドキュメントを検索
+  //    ※Geminiから「Googleドキュメントにエクスポート」した際、1行目の見出しが自動でファイル名になるため、
+  //      設計書や無関係なメモを誤取り込みしないようタイトル一致で安全に抽出する
   const queries = [
-    "mimeType = 'application/vnd.google-apps.document' and trashed = false and (title contains '[レシピ帳]' or title contains '【レシピ帳】' or fullText contains '[レシピ帳]' or fullText contains '【レシピ帳】')"
+    "mimeType = 'application/vnd.google-apps.document' and trashed = false and (title contains '[レシピ帳]' or title contains '【レシピ帳】')"
   ];
   queries.forEach(function (q) {
     try {
