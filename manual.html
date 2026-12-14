@@ -3,273 +3,691 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#F97316" />
-  <title>使い方マニュアル｜おいしかったレシピ帳</title>
-
+  <meta name="theme-color" content="#EA580C" />
+  <title>おいしかったレシピ帳 取扱説明書（冊子）</title>
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
-
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
-
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: { sans: ['"Noto Sans JP"', 'system-ui', 'sans-serif'] }
-        }
-      }
-    };
-  </script>
-
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet" />
   <style>
-    html { scroll-behavior: smooth; }
-    body {
-      background-color: #FAF8F5;
-      font-family: 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+    :root {
+      --bg: #ece7df;
+      --paper: #ffffff;
+      --ink: #292524;
+      --muted: #78716c;
+      --orange: #ea580c;
+      --orange-soft: #fff7ed;
+      --amber: #d97706;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --border: #e7e5e4;
+      --navy: #3b2414;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      font-family: "Noto Sans JP", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.75;
       -webkit-tap-highlight-color: transparent;
     }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* 冊子ツールバー */
+    .book-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tbtn {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      text-decoration: none;
+    }
+    .tbtn:hover { background: #f5f5f4; }
+    .tbtn.active {
+      background: var(--orange);
+      color: #fff;
+      border-color: var(--orange);
+    }
+    .tbtn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .page-indicator {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--navy);
+      background: var(--orange-soft);
+      border: 1px solid #fed7aa;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* ページタブバー（目次クイック移動） */
+    .toc-strip {
+      background: #faf8f5;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .toc-strip::-webkit-scrollbar { display: none; }
+    .toc-chip {
+      flex-shrink: 0;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: #57534e;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .toc-chip.current {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+
+    /* 冊子本体エリア */
+    .book-stage {
+      max-width: 820px;
+      margin: 18px auto 40px;
+      padding: 0 12px;
+    }
+
+    /* 冊子1ページ（紙の質感＋背表紙ライン） */
+    .book-page {
+      background: var(--paper);
+      border: 1px solid #d6d3d1;
+      border-left: 7px solid var(--orange);
+      border-radius: 6px 16px 16px 6px;
+      box-shadow: 0 10px 28px rgba(41, 37, 36, 0.12), 0 2px 6px rgba(41, 37, 36, 0.06);
+      padding: 26px 22px 22px;
+      margin-bottom: 22px;
+      position: relative;
+      display: none;
+      animation: pageFlip 0.2s ease-out;
+    }
+    .book-page.active-page { display: block; }
+    body.all-pages-mode .book-page { display: block; }
+    @keyframes pageFlip {
+      from { opacity: 0; transform: translateX(10px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    /* 表紙ページ特別デザイン */
+    .book-page.cover-page {
+      border-left: 10px solid #9a3412;
+      background: linear-gradient(155deg, #fff7ed 0%, #ffffff 48%, #fef3c7 100%);
+      padding: 32px 24px 26px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: var(--orange);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      letter-spacing: 0.04em;
+    }
+    .cover-title {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--navy);
+      margin: 14px 0 6px;
+      line-height: 1.3;
+    }
+    .cover-sub {
+      font-size: 13.5px;
+      color: #57534e;
+      margin: 0 0 20px;
+    }
+
+    /* やりたいことから探すカード（ZigZag風） */
+    .goal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .goal-card {
+      text-align: left;
+      background: #fff;
+      border: 1.5px solid #fed7aa;
+      border-radius: 14px;
+      padding: 12px 14px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.15s;
+    }
+    .goal-card:hover {
+      border-color: var(--orange);
+      background: var(--orange-soft);
+      transform: translateY(-1px);
+    }
+    .goal-card .ico { font-size: 22px; margin-bottom: 4px; }
+    .goal-card .ttl { font-size: 13.5px; font-weight: 800; color: var(--navy); }
+    .goal-card .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
+
+    /* 各ページヘッダー・フッター */
+    .page-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 2px solid #ffedd5;
+      padding-bottom: 10px;
+      margin-bottom: 16px;
+      gap: 8px;
+    }
+    .page-chapter {
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--orange);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .page-title {
+      margin: 2px 0 0;
+      font-size: 19px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.35;
+    }
+    .page-num-badge {
+      font-size: 11px;
+      font-weight: 800;
+      color: #78716c;
+      background: #f5f5f4;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .page-foot {
+      margin-top: 22px;
+      padding-top: 12px;
+      border-top: 1px dashed #d6d3d1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .foot-meta {
+      font-size: 11px;
+      color: #a8a29e;
+      font-weight: 600;
+    }
+
+    /* コンテンツパーツ */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .step-card {
+      background: #fafaf9;
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--orange);
+      border-radius: 12px;
+      padding: 13px 14px;
+    }
+    .step-card.green { border-top-color: var(--green); }
+    .step-card.amber { border-top-color: var(--amber); }
+    .step-tag {
+      display: inline-block;
+      background: var(--orange);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 9px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+    .step-card.green .step-tag { background: var(--green); }
+    .step-card.amber .step-tag { background: var(--amber); }
+    .step-card h4 { margin: 0 0 4px; font-size: 14px; color: var(--navy); }
+    .step-card p { margin: 0; font-size: 12.5px; color: #57534e; line-height: 1.6; }
+
+    .callout {
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 12.5px;
+      margin: 12px 0;
+      line-height: 1.65;
+    }
+    .callout.tip { background: var(--green-soft); border: 1px solid #a7f3d0; color: #065f46; }
+    .callout.warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    .callout.info { background: var(--orange-soft); border: 1px solid #fed7aa; color: #7c2d12; }
+
+    .box-list {
+      margin: 8px 0;
+      padding-left: 18px;
+      font-size: 13px;
+      color: #44403c;
+    }
+    .box-list li { margin-bottom: 6px; }
+
+    code {
+      background: #f5f5f4;
+      border: 1px solid #e7e5e4;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #9a3412;
+    }
+
+    .copy-btn {
+      background: var(--navy);
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .copy-btn:hover { opacity: 0.92; }
+
+    .faq-item {
+      background: #fafaf9;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .faq-q { font-size: 13.5px; font-weight: 800; color: var(--navy); margin: 0 0 6px; }
+    .faq-a { font-size: 12.5px; color: #57534e; margin: 0; line-height: 1.65; }
+
+    /* トースト */
+    #toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #065f46;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+      display: none;
+      z-index: 90;
+    }
+
+    /* 印刷・PDF保存最適化 */
+    @media print {
+      body { background: #fff; }
+      .book-toolbar, .toc-strip, .page-foot .nav-btns, .copy-btn { display: none !important; }
+      .book-stage { max-width: 100%; margin: 0; padding: 0; }
+      .book-page {
+        display: block !important;
+        box-shadow: none;
+        border: 1px solid #d6d3d1;
+        border-left: 6px solid var(--orange);
+        page-break-after: always;
+        margin-bottom: 0;
+      }
+      .book-page:last-child { page-break-after: auto; }
+    }
   </style>
 </head>
-<body class="text-stone-800 pb-16 selection:bg-orange-200 selection:text-orange-900">
+<body>
 
-  <!-- 上部ヘッダー -->
-  <header class="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-stone-200">
-    <div class="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-      <a href="./index.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm active:scale-95 transition">
-        <span>←</span>
-        <span>レシピ帳に戻る</span>
-      </a>
-      <h1 class="text-sm sm:text-base font-bold text-stone-800">📖 使い方マニュアル</h1>
-      <span class="w-16 sm:w-24"></span>
+  <!-- 冊子ナビゲーションバー -->
+  <div class="book-toolbar">
+    <div class="toolbar-left">
+      <button type="button" class="tbtn" id="btn-prev" onclick="movePage(-1)">◀ 前のページ</button>
+      <span class="page-indicator" id="page-indicator">P.1 / 6</span>
+      <button type="button" class="tbtn" id="btn-next" onclick="movePage(1)">次のページ ▶</button>
     </div>
-  </header>
+    <div class="toolbar-right">
+      <button type="button" class="tbtn" id="btn-mode" onclick="toggleAllPagesMode()">📚 全ページ一覧</button>
+      <button type="button" class="tbtn" onclick="window.print()">🖨️ 印刷/PDF</button>
+    </div>
+  </div>
 
-  <main class="max-w-3xl mx-auto px-4 pt-5 space-y-6">
+  <!-- 目次クイックジャンプ -->
+  <div class="toc-strip" id="toc-strip">
+    <button type="button" class="toc-chip current" onclick="goPage(0)">表紙・目次</button>
+    <button type="button" class="toc-chip" onclick="goPage(1)">1. 全体の仕組み</button>
+    <button type="button" class="toc-chip" onclick="goPage(2)">2. はじめの準備</button>
+    <button type="button" class="toc-chip" onclick="goPage(3)">3. 毎日の登録</button>
+    <button type="button" class="toc-chip" onclick="goPage(4)">4. 写真＆調理</button>
+    <button type="button" class="toc-chip" onclick="goPage(5)">5. 困ったとき</button>
+  </div>
 
-    <!-- ヒーロー -->
-    <section class="bg-gradient-to-br from-orange-500 to-amber-500 text-white rounded-3xl p-5 sm:p-6 shadow-md">
-      <p class="text-xs font-bold opacity-90 mb-1">夫婦で共有・API課金ゼロ（$0）</p>
-      <h2 class="text-xl sm:text-2xl font-bold leading-snug mb-2">おいしかったレシピ帳<br class="sm:hidden" /> かんたんガイド</h2>
-      <p class="text-xs sm:text-sm opacity-95 leading-relaxed">
-        普段のスマホの <strong>Gemini</strong> で作ったレシピや、クックパッド・スーパーのチラシ写真を「Googleドキュメントにエクスポート」するだけで、自動で家族のレシピ帳にたまります。
+  <!-- 冊子ページ群 -->
+  <main class="book-stage">
+
+    <!-- ==================== P.1 表紙・目次 ==================== -->
+    <article class="book-page cover-page active-page" data-page="0">
+      <span class="cover-badge">📖 取扱説明書・かんたん冊子ガイド</span>
+      <h1 class="cover-title">おいしかったレシピ帳<br />使い方マニュアル</h1>
+      <p class="cover-sub">
+        普段のスマホの <strong>Gemini</strong> で作ったレシピ・クックパッド・スーパーのチラシ写真を、<strong>API課金ゼロ（$0）</strong> で夫婦のGoogleドライブへ自動登録して使えるガイドブックです。
       </p>
-    </section>
 
-    <!-- 目次ジャンプチップ -->
-    <nav class="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-      <a href="#flow" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">1. 全体の仕組み</a>
-      <a href="#setup" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">2. はじめの準備</a>
-      <a href="#register" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">3. 毎日の登録方法</a>
-      <a href="#photo" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">4. 料理写真の追加</a>
-      <a href="#app" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">5. 便利な使い方</a>
-      <a href="#faq" class="shrink-0 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 text-xs font-bold text-stone-700 shadow-sm">6. 困ったとき</a>
-    </nav>
-
-    <!-- 1. 全体の仕組み -->
-    <section id="flow" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-4">
-      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
-        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">1</span>
-        全体の仕組み（たった3ステップ）
-      </h3>
-
-      <div class="space-y-2.5 text-xs sm:text-sm">
-        <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100 flex items-start gap-3">
-          <span class="text-2xl leading-none">💬</span>
-          <div>
-            <p class="font-bold text-stone-800">① 普段の Gemini（専用Gem）でレシピを作る</p>
-            <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">冷蔵庫の食材相談、クックパッドURL、スーパーのチラシ写真どれでもOK！</p>
-          </div>
-        </div>
-        <div class="text-center text-stone-400 font-bold text-xs">↓</div>
-        <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100 flex items-start gap-3">
-          <span class="text-2xl leading-none">📄</span>
-          <div>
-            <p class="font-bold text-stone-800">② 「Googleドキュメントにエクスポート」をタップ</p>
-            <p class="text-xs text-stone-600 mt-0.5 leading-relaxed">美味しかったら「レシピ帳用にまとめて」と伝え、回答下のエクスポートを押すだけ（※奥様アカウントの場合は共有フォルダへ移動）。</p>
-          </div>
-        </div>
-        <div class="text-center text-stone-400 font-bold text-xs">↓</div>
-        <div class="bg-emerald-50 rounded-2xl p-3.5 border border-emerald-200 flex items-start gap-3">
-          <span class="text-2xl leading-none">📱</span>
-          <div>
-            <p class="font-bold text-emerald-900">③ レシピ帳アプリを開く（または「同期」をタップ）</p>
-            <p class="text-xs text-emerald-800 mt-0.5 leading-relaxed">自動でレシピが取り込まれ、料理名・材料・手順・評価・メモが綺麗に整理されて並びます！</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 2. はじめの準備 -->
-    <section id="setup" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-5">
-      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
-        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">2</span>
-        はじめの準備（初回1回だけ）
-      </h3>
-
-      <!-- Step 2-1 -->
-      <div class="space-y-2">
-        <h4 class="text-sm font-bold text-stone-800">① スマホのホーム画面に追加（アプリ化）</h4>
-        <ul class="text-xs text-stone-600 space-y-1.5 list-disc pl-5 leading-relaxed">
-          <li><strong>iPhone（Safari）</strong>：画面下の共有ボタン（□↑）→「ホーム画面に追加」</li>
-          <li><strong>Android（Chrome）</strong>：右上のメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」</li>
-        </ul>
-      </div>
-
-      <!-- Step 2-2 -->
-      <div class="space-y-2 pt-3 border-t border-stone-100">
-        <h4 class="text-sm font-bold text-stone-800">② Googleドライブと連携する</h4>
-        <ol class="text-xs text-stone-600 space-y-1.5 list-decimal pl-5 leading-relaxed">
-          <li>アプリ画面の下（または右上）の <strong>「設定」</strong> をタップ。</li>
-          <li>合言葉（パスコード）に初期値 <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold text-stone-800">recipe2026</code> を入力。</li>
-          <li><strong>「保存してドライブと同期する」</strong> をタップすれば完了！（次回からは自動で同期されます）</li>
-        </ol>
-      </div>
-
-      <!-- Step 2-3 -->
-      <div class="space-y-2.5 pt-3 border-t border-stone-100">
-        <h4 class="text-sm font-bold text-stone-800">③ 夫婦それぞれの Gemini に「専用Gem」を作る</h4>
-        <p class="text-xs text-stone-600 leading-relaxed">
-          これを作っておくと、毎回フォーマットを指定しなくても一発で自動取り込みできる形式にしてくれます。
-        </p>
-        <ol class="text-xs text-stone-600 space-y-1.5 list-decimal pl-5 leading-relaxed">
-          <li>下のボタンから <strong>専用Gemプロンプトをコピー</strong> する。</li>
-          <li>Gemini アプリ（またはブラウザ版 Gemini）のメニュー → <strong>「Gemマネージャー」→「新しいGem」</strong> を開く。</li>
-          <li>名前を <code class="bg-stone-100 px-1.5 py-0.5 rounded font-bold">おいしかったレシピ帳</code> にして、カスタム指示欄に貼り付けて保存！</li>
-        </ol>
-        <button type="button" onclick="copyGemPrompt()" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
-          📋 専用Gemプロンプトをコピーする
+      <p style="font-size:12.5px; font-weight:800; color:#7c2d12; margin:0 0 6px;">▼ 読みたいページをタップしてください</p>
+      <div class="goal-grid">
+        <button type="button" class="goal-card" onclick="goPage(1)">
+          <div class="ico">✨</div>
+          <div class="ttl">1. 全体の仕組み</div>
+          <div class="sub">Gemini → ドライブ → レシピ帳の3ステップ</div>
+        </button>
+        <button type="button" class="goal-card" onclick="goPage(2)">
+          <div class="ico">⚙️</div>
+          <div class="ttl">2. はじめの準備</div>
+          <div class="sub">ホーム画面追加・専用Gem作成・奥様共有</div>
+        </button>
+        <button type="button" class="goal-card" onclick="goPage(3)">
+          <div class="ico">🍳</div>
+          <div class="ttl">3. 毎日の登録</div>
+          <div class="sub">食材相談・クックパッド・チラシ写真の登録</div>
+        </button>
+        <button type="button" class="goal-card" onclick="goPage(4)">
+          <div class="ico">📱</div>
+          <div class="ttl">4. 写真＆調理モード</div>
+          <div class="sub">画像追加・10秒検索・タップチェック</div>
+        </button>
+        <button type="button" class="goal-card" onclick="goPage(5)">
+          <div class="ico">💡</div>
+          <div class="ttl">5. 困ったときFAQ</div>
+          <div class="sub">同期されない・合言葉変更・重さ対策</div>
         </button>
       </div>
 
-      <!-- Step 2-4 -->
-      <div class="space-y-2 pt-3 border-t border-stone-100">
-        <h4 class="text-sm font-bold text-stone-800">④ 奥様アカウントのレシピも一緒に取り込む方法</h4>
-        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs text-stone-700 space-y-1.5 leading-relaxed">
-          <p><strong>ご主人アカウント</strong>：マイドライブ直下にエクスポートするだけで自動取り込み（フォルダ移動も不要！）。</p>
-          <p><strong>奥様アカウント</strong>：Googleドライブの共有フォルダ <strong>「04_レシピ・料理」</strong> を奥様と「編集者」で共有しておきます。奥様はエクスポートしたドキュメントを「04_レシピ・料理」へ移動するだけで自動取り込みされます！</p>
-          <p class="text-[11px] text-stone-500">※奥様専用の別フォルダを追加したい場合は、そのフォルダをご主人と共有し、GASの「プロジェクトの設定 → スクリプト プロパティ → <code>WATCH_FOLDER_IDS</code>」にフォルダIDを追加すれば何個でも監視できます。</p>
-        </div>
+      <div class="page-foot">
+        <span class="foot-meta">おいしかったレシピ帳 取扱説明書</span>
+        <span class="foot-meta">P.1 / 6</span>
       </div>
-    </section>
+    </article>
 
-    <!-- 3. 毎日の登録方法 -->
-    <section id="register" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-4">
-      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
-        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">3</span>
-        毎日のレシピ登録（3つのパターン）
-      </h3>
-
-      <div class="space-y-3">
-        <div class="p-4 rounded-2xl bg-orange-50/70 border border-orange-200/80 space-y-1.5">
-          <p class="text-sm font-bold text-orange-900">🍳 パターンA：冷蔵庫の食材・気分から作る</p>
-          <p class="text-xs text-stone-700 leading-relaxed">
-            専用Gemに「鶏もも肉となすで15分で作れるメイン教えて」と相談 → 実際に作って美味しかったら <strong>「レシピ帳用にまとめて（星5、黒胡椒多めが好評、登録者：夫）」</strong> と送信 → 回答下の <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
-          </p>
+    <!-- ==================== P.2 全体の仕組み ==================== -->
+    <article class="book-page" data-page="1">
+      <div class="page-head">
+        <div>
+          <div class="page-chapter">CHAPTER 01</div>
+          <h2 class="page-title">全体の仕組み（たった3ステップ・無料）</h2>
         </div>
-
-        <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1.5">
-          <p class="text-sm font-bold text-amber-900">🌐 パターンB：クックパッドやWebサイトのレシピ</p>
-          <p class="text-xs text-stone-700 leading-relaxed">
-            クックパッド等のURLや本文を専用Gemに貼り付けて <strong>「これレシピ帳用にまとめて（出典：クックパッド、登録者：嫁）」</strong> と送信 → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
-          </p>
-        </div>
-
-        <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-1.5">
-          <p class="text-sm font-bold text-emerald-900">📸 パターンC：スーパーのチラシ・料理本・手書きメモ</p>
-          <p class="text-xs text-stone-700 leading-relaxed">
-            スマホカメラでチラシやレシピ本を撮って専用Gemに添付し <strong>「この写真を読み取ってレシピ帳用にまとめて（出典：チラシ）」</strong> と送信 → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
-          </p>
-        </div>
+        <span class="page-num-badge">P.2 / 6</span>
       </div>
 
-      <p class="text-xs text-stone-500 leading-relaxed">
-        ※エクスポートせずすぐ登録したいときは、アプリ内の <strong>「登録」タブ</strong> にレシピ文章をコピペして「自動整理して保存へ」を押すだけでも登録できます（こちらもAPI不要・無料です）。
+      <p style="font-size:13px; margin:0 0 12px;">
+        専用アプリでレシピを打ち直す必要はありません。<strong>普段スマホで使っている Gemini アプリ</strong> から「Googleドキュメントにエクスポート」するだけで、夫婦のレシピ帳にたまります。
       </p>
-    </section>
 
-    <!-- 4. 料理写真の追加 -->
-    <section id="photo" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-3">
-      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
-        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">4</span>
-        料理写真（Gemini生成画像・実物写真）の登録
-      </h3>
-      <p class="text-xs text-stone-600 leading-relaxed">
-        Geminiアプリで「Googleドキュメントにエクスポート」すると、生成した料理画像は含まれないことがあります。写真は次のどちらでもカンタンに追加できます（自動圧縮されるのでスマホの通信も軽いです）。
-      </p>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-        <div class="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
-          <p class="font-bold text-stone-800 mb-1">方法1：アプリから1タップ追加（おすすめ）</p>
-          <p class="text-stone-600 leading-relaxed">Geminiで作った画像をスマホに保存 → レシピ帳で該当レシピを開く → <strong>「📷 写真」</strong> または <strong>「写真を追加」</strong> から選ぶだけ！</p>
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-tag">STEP 1</span>
+          <h4>専用Gemでレシピを作る</h4>
+          <p>冷蔵庫の食材相談、クックパッドURL、スーパーのチラシ写真どれでも専用Gemに送るだけ。</p>
         </div>
-        <div class="p-3.5 rounded-2xl bg-stone-50 border border-stone-200">
-          <p class="font-bold text-stone-800 mb-1">方法2：Googleドキュメントに貼っておく</p>
-          <p class="text-stone-600 leading-relaxed">エクスポートしたGoogleドキュメントを開いて画像を1枚貼り付けておくと、アプリの「同期」時に自動で吸い出して登録されます。</p>
+        <div class="step-card amber">
+          <span class="step-tag">STEP 2</span>
+          <h4>ドキュメントへ出力</h4>
+          <p>美味しかったら「レシピ帳用にまとめて」→回答下の<strong>「Googleドキュメントにエクスポート」</strong>をタップ。</p>
+        </div>
+        <div class="step-card green">
+          <span class="step-tag">STEP 3</span>
+          <h4>右上の「同期」を1タップ</h4>
+          <p>アプリの右上にある<strong>「↻ 同期」</strong>を押すと自動取り込み！普段の閲覧は0秒で即表示されます。</p>
         </div>
       </div>
-    </section>
 
-    <!-- 5. アプリの便利な使い方 -->
-    <section id="app" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-3">
-      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
-        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">5</span>
-        レシピ帳アプリの便利な使い方
-      </h3>
-      <ul class="text-xs text-stone-600 space-y-2.5 leading-relaxed">
-        <li><strong>🔍 10秒検索＆フィルタ</strong>：検索バーに「キャベツ」「チラシ」「時短」などを入れると料理名・材料・タグ・出典をまとめて検索できます。カテゴリチップや「登録者（夫／嫁）」でも絞り込めます。</li>
-        <li><strong>👨‍🍳 調理モード</strong>：レシピ詳細を開き、用意した<strong>材料をタップすると取り消し線</strong>、終わった<strong>手順の番号をタップすると完了チェック</strong>が付きます。</li>
-        <li><strong>📝 感想メモの自動保存</strong>：レシピ詳細のメモ欄を書き換えると、保存ボタンを押さなくても自動でGoogleドライブに上書き保存されます。</li>
-        <li><strong>↻ 同期ボタン</strong>：アプリを開いたときにも自動取り込みされますが、Geminiからエクスポートした直後にすぐ反映したいときは下の <strong>「同期」</strong> ボタンを1タップしてください。</li>
+      <div class="callout tip">
+        <strong>💡 何百件登録してもずっと軽い仕組み</strong><br />
+        アプリ内キャッシュ＋Googleドライブの高速インデックス（<code>_index.json</code>）により、普段アプリを開くときはロード待ちゼロでサクッと開きます。新しくGeminiから登録したときだけ「↻ 同期」を押せばOKです。
+      </div>
+
+      <div class="page-foot">
+        <span class="foot-meta">1. 全体の仕組み</span>
+        <span class="nav-btns">
+          <button type="button" class="tbtn" onclick="goPage(0)">◀ 表紙</button>
+          <button type="button" class="tbtn active" onclick="goPage(2)">次へ：はじめの準備 ▶</button>
+        </span>
+      </div>
+    </article>
+
+    <!-- ==================== P.3 はじめの準備 ==================== -->
+    <article class="book-page" data-page="2">
+      <div class="page-head">
+        <div>
+          <div class="page-chapter">CHAPTER 02</div>
+          <h2 class="page-title">はじめの準備（初回1回だけ）</h2>
+        </div>
+        <span class="page-num-badge">P.3 / 6</span>
+      </div>
+
+      <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">① スマホのホーム画面に追加（アプリ化）</h3>
+      <ul class="box-list">
+        <li><strong>iPhone（Safari）</strong>：画面下の共有ボタン（□↑）→「ホーム画面に追加」</li>
+        <li><strong>Android（Chrome）</strong>：右上のメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」</li>
       </ul>
-    </section>
 
-    <!-- 6. よくある質問（FAQ） -->
-    <section id="faq" class="bg-white rounded-3xl border border-stone-200 p-5 shadow-sm space-y-3.5">
-      <h3 class="text-base font-bold text-stone-800 flex items-center gap-2">
-        <span class="w-7 h-7 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-sm font-bold">6</span>
-        困ったとき（よくある質問）
-      </h3>
+      <h3 style="font-size:14.5px; color:var(--navy); margin:16px 0 6px;">② 合言葉でGoogleドライブ連携</h3>
+      <ol class="box-list">
+        <li>アプリ下の <strong>「設定」</strong> をタップ。</li>
+        <li>合言葉に初期値 <code>recipe2026</code> を入れて <strong>「保存してドライブと同期する」</strong> をタップ。</li>
+      </ol>
 
-      <details class="bg-stone-50 rounded-2xl border border-stone-200 p-3.5" open>
-        <summary class="text-xs font-bold text-stone-800 cursor-pointer">Q. ドライブ連携したら最初に表示されていた3件が消えた！</summary>
-        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
-          連携前に表示されていた3件は「お試し用のサンプルデータ」です。Googleドライブと連携すると、あなた（ご夫婦）のGoogleドライブ上の実データに切り替わります。<br />
-          ※もし既存のGoogleドキュメント（『塩ちゃんこ鍋の締めレシピ』等）が取り込まれず0件になった場合は、GASの「Googleドキュメント読み取り権限」がまだ許可されていない可能性があります。GAS画面で <code>setupInitialConfig</code> を1回実行して権限を許可したあと、アプリの「同期」を押してください。
+      <h3 style="font-size:14.5px; color:var(--navy); margin:16px 0 6px;">③ 夫婦それぞれの Gemini に「専用Gem」を作成</h3>
+      <p style="font-size:12.5px; color:#57534e; margin:0 0 6px;">
+        下のボタンでプロンプトをコピーし、Geminiの「Gemマネージャー → 新しいGem」で名前を <code>おいしかったレシピ帳</code> にして貼り付けます。
+      </p>
+      <button type="button" class="copy-btn" onclick="copyGemPrompt()">📋 専用Gemプロンプトをコピーする</button>
+
+      <div class="callout warn" style="margin-top:14px;">
+        <strong>👫 夫婦2人のGoogleドライブ共有ルール</strong><br />
+        ・<strong>ご主人アカウント</strong>：マイドライブ直下にエクスポートするだけで自動取り込み（移動不要）。<br />
+        ・<strong>奥様アカウント</strong>：共有フォルダ <code>04_レシピ・料理</code> を「編集者」で共有しておき、エクスポートしたドキュメントをそのフォルダへ移動すると自動取り込みされます！
+      </div>
+
+      <div class="page-foot">
+        <span class="foot-meta">2. はじめの準備</span>
+        <span class="nav-btns">
+          <button type="button" class="tbtn" onclick="goPage(1)">◀ 前へ</button>
+          <button type="button" class="tbtn active" onclick="goPage(3)">次へ：毎日の登録 ▶</button>
+        </span>
+      </div>
+    </article>
+
+    <!-- ==================== P.4 毎日の登録 ==================== -->
+    <article class="book-page" data-page="3">
+      <div class="page-head">
+        <div>
+          <div class="page-chapter">CHAPTER 03</div>
+          <h2 class="page-title">毎日の登録方法（3パターン対応）</h2>
+        </div>
+        <span class="page-num-badge">P.4 / 6</span>
+      </div>
+
+      <p style="font-size:13px; margin:0 0 12px;">
+        専用Gemに話しかければ、どの入口からでも同じキレイな形式で出力してくれます。
+      </p>
+
+      <div class="callout info">
+        <strong>🍳 パターンA：冷蔵庫の食材・気分から作る</strong><br />
+        専用Gemに「鶏もも肉となすで15分で作れるメイン教えて」と相談 → 作って美味しかったら<br />
+        <strong>「レシピ帳用にまとめて（星5、黒胡椒多めが最高、登録者：夫）」</strong><br />
+        → 回答下の <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+      </div>
+
+      <div class="callout warn">
+        <strong>🌐 パターンB：クックパッドやWebサイトのレシピ</strong><br />
+        クックパッド等のURLやレシピ文章を専用Gemに貼って<br />
+        <strong>「これレシピ帳用にまとめて（出典：クックパッド、登録者：嫁）」</strong><br />
+        → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+      </div>
+
+      <div class="callout tip">
+        <strong>📸 パターンC：スーパーのチラシ・料理本・手書きメモ</strong><br />
+        スマホカメラで写真を撮って専用Gemに添付し<br />
+        <strong>「この写真を読み取ってレシピ帳用にまとめて（出典：チラシ）」</strong><br />
+        → <strong>「Googleドキュメントにエクスポート」</strong> をタップ！
+      </div>
+
+      <p style="font-size:12px; color:#78716c; margin:10px 0 0;">
+        ※エクスポートせずすぐ入れたいときは、アプリ下部の <strong>「＋ 登録」</strong> タブから文章をコピペして自動整理保存もできます（API不要・無料）。
+      </p>
+
+      <div class="page-foot">
+        <span class="foot-meta">3. 毎日の登録</span>
+        <span class="nav-btns">
+          <button type="button" class="tbtn" onclick="goPage(2)">◀ 前へ</button>
+          <button type="button" class="tbtn active" onclick="goPage(4)">次へ：写真＆調理 ▶</button>
+        </span>
+      </div>
+    </article>
+
+    <!-- ==================== P.5 写真＆調理モード ==================== -->
+    <article class="book-page" data-page="4">
+      <div class="page-head">
+        <div>
+          <div class="page-chapter">CHAPTER 04</div>
+          <h2 class="page-title">料理写真の追加 ＆ 調理モードの使い方</h2>
+        </div>
+        <span class="page-num-badge">P.5 / 6</span>
+      </div>
+
+      <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">📷 料理写真（Gemini生成画像・実物写真）の追加</h3>
+      <p style="font-size:12.5px; color:#57534e; margin:0 0 8px;">
+        写真は自動で軽量圧縮してGoogleドライブに保存されるため、スマホのカメラ写真でもサクサク登録できます。
+      </p>
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-tag">おすすめ</span>
+          <h4>アプリから1タップ追加</h4>
+          <p>Gemini画像をスマホに保存 → レシピ詳細画面の <strong>「📷 写真」</strong> から選ぶだけ！</p>
+        </div>
+        <div class="step-card green">
+          <span class="step-tag">自動抽出</span>
+          <h4>ドキュメントに貼る</h4>
+          <p>エクスポートしたGoogleドキュメントに画像を1枚貼っておくと、「同期」時に自動で吸い出します。</p>
+        </div>
+      </div>
+
+      <h3 style="font-size:14.5px; color:var(--navy); margin:16px 0 6px;">👨‍🍳 料理中に便利な機能</h3>
+      <ul class="box-list">
+        <li><strong>🔍 10秒横断検索</strong>：「キャベツ」「チラシ」「時短」などで料理名・材料・タグ・出典を一括検索。登録者（夫／嫁）やカテゴリでも絞り込めます。</li>
+        <li><strong>✅ 材料＆手順タップチェック</strong>：調理中に用意した<strong>材料をタップすると取り消し線</strong>、終わった<strong>手順番号をタップすると完了チェック</strong>が付きます。</li>
+        <li><strong>📝 感想メモの自動保存</strong>：詳細画面のメモ欄に「次は少し甘めに」などと書くだけで、自動でGoogleドライブへ保存されます。</li>
+      </ul>
+
+      <div class="page-foot">
+        <span class="foot-meta">4. 写真＆調理モード</span>
+        <span class="nav-btns">
+          <button type="button" class="tbtn" onclick="goPage(3)">◀ 前へ</button>
+          <button type="button" class="tbtn active" onclick="goPage(5)">次へ：困ったとき ▶</button>
+        </span>
+      </div>
+    </article>
+
+    <!-- ==================== P.6 困ったときFAQ ==================== -->
+    <article class="book-page" data-page="5">
+      <div class="page-head">
+        <div>
+          <div class="page-chapter">CHAPTER 05</div>
+          <h2 class="page-title">困ったとき（よくある質問）</h2>
+        </div>
+        <span class="page-num-badge">P.6 / 6</span>
+      </div>
+
+      <div class="faq-item">
+        <p class="faq-q">Q. ドライブ連携したら最初に出ていた3件が消えた！</p>
+        <p class="faq-a">
+          連携前の3件はお試し用サンプルです。ドライブ連携するとご自身のGoogleドライブ上の実データに切り替わります。<br />
+          ※もし既存のGoogleドキュメント（『塩ちゃんこ鍋の締めレシピ』等）が取り込まれない場合は、GASエディタで <code>testManualSync</code> を1回実行してGoogleドキュメントの読み取り権限を許可してから、アプリ右上の「↻ 同期」を押してください。
         </p>
-      </details>
+      </div>
 
-      <details class="bg-stone-50 rounded-2xl border border-stone-200 p-3.5">
-        <summary class="text-xs font-bold text-stone-800 cursor-pointer">Q. Geminiからエクスポートしたのにレシピ帳に出てこない</summary>
-        <ul class="text-xs text-stone-600 mt-2 space-y-1 list-disc pl-4 leading-relaxed">
-          <li>アプリの <strong>「同期」</strong> ボタンを押してみてください。</li>
-          <li>ご主人アカウントの場合、ドキュメントのタイトルに <code>[レシピ帳]</code> が入っているか確認してください（または <code>04_レシピ・料理</code> フォルダに入れてください）。</li>
-          <li>奥様アカウントの場合、エクスポートしたドキュメントを共有フォルダ（<code>04_レシピ・料理</code> 等）へ移動したか確認してください。</li>
-        </ul>
-      </details>
-
-      <details class="bg-stone-50 rounded-2xl border border-stone-200 p-3.5">
-        <summary class="text-xs font-bold text-stone-800 cursor-pointer">Q. 合言葉（パスコード）を変更したい</summary>
-        <p class="text-xs text-stone-600 mt-2 leading-relaxed">
-          Google Apps Script 画面の左メニュー「プロジェクトの設定（歯車アイコン）」→ 下部の「スクリプト プロパティ」にある <code>APP_PASSCODE</code> の値を好きな文字に書き換えて保存し、スマホアプリの「設定」でも同じ合言葉を入れ直してください。
+      <div class="faq-item">
+        <p class="faq-q">Q. Geminiからエクスポートしたのに出てこない</p>
+        <p class="faq-a">
+          ① アプリ右上の <strong>「↻ 同期」</strong> ボタンを押してください。<br />
+          ② ご主人アカウントはタイトルに <code>[レシピ帳]</code> が入っているか確認（または <code>04_レシピ・料理</code> フォルダへ入れる）。<br />
+          ③ 奥様アカウントは共有フォルダ <code>04_レシピ・料理</code> へ移動したか確認してください。
         </p>
-      </details>
-    </section>
+      </div>
 
-    <!-- フッター戻りボタン -->
-    <div class="pt-2 text-center">
-      <a href="./index.html" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md active:scale-95 transition">
-        ← おいしかったレシピ帳に戻る
-      </a>
-    </div>
+      <div class="faq-item">
+        <p class="faq-q">Q. Googleドライブのフォルダを開きたい</p>
+        <p class="faq-a">
+          アプリ下の <strong>「設定」</strong> を開くと、連携中の保存先フォルダ（<code>おいしかったレシピ帳_データ</code>）と監視フォルダ（<code>04_レシピ・料理</code>）のリンクがまとまっています。
+        </p>
+      </div>
+
+      <div class="faq-item">
+        <p class="faq-q">Q. 合言葉（パスコード）を変更したい</p>
+        <p class="faq-a">
+          GAS画面の左メニュー「プロジェクトの設定（歯車）」→「スクリプト プロパティ」の <code>APP_PASSCODE</code> を好きな文字に変更し、スマホアプリの「設定」でも同じ合言葉を入れ直してください。
+        </p>
+      </div>
+
+      <div class="page-foot">
+        <span class="foot-meta">5. 困ったときFAQ</span>
+        <span class="nav-btns">
+          <button type="button" class="tbtn" onclick="goPage(4)">◀ 前へ</button>
+          <button type="button" class="tbtn active" onclick="goPage(0)">表紙へ戻る ↺</button>
+        </span>
+      </div>
+    </article>
+
   </main>
 
-  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-emerald-700 text-white text-xs font-bold shadow-lg"></div>
+  <div id="toast"></div>
 
   <script>
+    const TOTAL_PAGES = 6;
+    let currentPage = 0;
+    let allMode = false;
+
     const GEM_PROMPT_TEXT = `あなたは家族専用の「おいしかったレシピ帳」アシスタントです。
 ユーザー（夫婦）の毎日の料理づくりを助け、美味しかったレシピを Google ドキュメントにエクスポートするだけで自動登録できる形式にまとめる役割を担います。
 
@@ -310,6 +728,39 @@
 1. （手順1）
 2. （手順2）`;
 
+    function updateBookUI() {
+      const pages = document.querySelectorAll('.book-page');
+      const chips = document.querySelectorAll('.toc-chip');
+      pages.forEach((p, idx) => p.classList.toggle('active-page', idx === currentPage));
+      chips.forEach((c, idx) => c.classList.toggle('current', !allMode && idx === currentPage));
+
+      document.getElementById('page-indicator').textContent = allMode ? '全6ページ表示' : `P.${currentPage + 1} / ${TOTAL_PAGES}`;
+      document.getElementById('btn-prev').disabled = allMode || currentPage === 0;
+      document.getElementById('btn-next').disabled = allMode || currentPage === TOTAL_PAGES - 1;
+      document.getElementById('btn-mode').textContent = allMode ? '📖 ページめくり' : '📚 全ページ一覧';
+      document.getElementById('btn-mode').classList.toggle('active', allMode);
+    }
+
+    function goPage(idx) {
+      allMode = false;
+      document.body.classList.remove('all-pages-mode');
+      currentPage = Math.max(0, Math.min(TOTAL_PAGES - 1, idx));
+      updateBookUI();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function movePage(delta) {
+      if (allMode) return;
+      goPage(currentPage + delta);
+    }
+
+    function toggleAllPagesMode() {
+      allMode = !allMode;
+      document.body.classList.toggle('all-pages-mode', allMode);
+      updateBookUI();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
     async function copyGemPrompt() {
       try {
         await navigator.clipboard.writeText(GEM_PROMPT_TEXT);
@@ -323,9 +774,18 @@
       }
       const el = document.getElementById('toast');
       el.textContent = '専用Gemプロンプトをコピーしました！';
-      el.classList.remove('hidden');
-      setTimeout(() => el.classList.add('hidden'), 2800);
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 2600);
     }
+
+    // キーボード左右矢印でもページめくり
+    window.addEventListener('keydown', (e) => {
+      if (allMode) return;
+      if (e.key === 'ArrowRight') movePage(1);
+      if (e.key === 'ArrowLeft') movePage(-1);
+    });
+
+    updateBookUI();
   </script>
 </body>
 </html>

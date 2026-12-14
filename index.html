@@ -92,7 +92,7 @@
           ✨ 登録・Gem
         </button>
         <button type="button" onclick="openManual()" class="px-4 py-1.5 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 transition">
-          ❓ 使い方
+          📖 ヘルプ
         </button>
       </nav>
 
@@ -300,7 +300,7 @@
       </button>
       <button type="button" onclick="openManual()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
-        <span>使い方</span>
+        <span>ヘルプ</span>
       </button>
       <button type="button" onclick="openSettingsModal()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -538,7 +538,36 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.1（高速キャッシュ対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.2（冊子ヘルプ・高速キャッシュ対応）</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル4：取扱説明書（冊子）モーダル（ZigZag風） ==================== -->
+  <div id="manual-modal" class="hidden fixed inset-0 z-[55] bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4" onclick="backdropClose(event, 'manual-modal')">
+    <div class="modal-sheet bg-white w-[96vw] max-w-4xl h-[90vh] rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-stone-200">
+      <div class="px-3.5 sm:px-5 py-3 border-b border-stone-200 bg-[#FAF8F5] flex items-center justify-between gap-2 shrink-0 flex-wrap">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-8 h-8 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 text-base">📖</span>
+          <div class="min-w-0">
+            <h3 class="text-sm sm:text-base font-bold text-stone-800 truncate">おいしかったレシピ帳 取扱説明書</h3>
+            <p class="text-[10px] sm:text-[11px] text-stone-500 truncate">ページをめくって読める冊子マニュアル（印刷・PDF保存対応）</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="copyManualShareLink()" class="px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 text-[11px] font-bold active:scale-95 transition">
+            🔗 共有リンク
+          </button>
+          <a id="manual-external-link" href="./manual.html" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 text-[11px] font-bold active:scale-95 transition">
+            ↗ 別タブ
+          </a>
+          <button type="button" onclick="closeModal('manual-modal')" class="w-8 h-8 rounded-full bg-stone-200/80 hover:bg-stone-200 text-stone-700 flex items-center justify-center font-bold text-sm active:scale-95 transition" title="閉じる (Esc)">
+            ✕
+          </button>
+        </div>
+      </div>
+      <div class="flex-1 min-h-0 bg-[#ece7df]">
+        <iframe id="manual-iframe" src="" title="おいしかったレシピ帳 取扱説明書" class="w-full h-full border-0"></iframe>
       </div>
     </div>
   </div>
@@ -1751,13 +1780,41 @@
     function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
     function backdropClose(e, id) { if (e.target.id === id) closeModal(id); }
 
+    const MANUAL_PUBLIC_URL = 'https://rokiwo.github.io/oishikatta-recipe-book/manual.html';
+
     function openManual() {
-      if (state.isGasHosted) {
-        window.open('https://rokiwo.github.io/oishikatta-recipe-book/manual.html', '_blank', 'noopener');
-      } else {
-        window.location.href = './manual.html';
+      const targetUrl = state.isGasHosted ? MANUAL_PUBLIC_URL : './manual.html';
+      const iframe = document.getElementById('manual-iframe');
+      const extLink = document.getElementById('manual-external-link');
+      if (iframe && !iframe.getAttribute('src')) {
+        iframe.setAttribute('src', targetUrl);
       }
+      if (extLink) extLink.href = targetUrl;
+      openModal('manual-modal');
     }
+
+    async function copyManualShareLink() {
+      try {
+        await navigator.clipboard.writeText(MANUAL_PUBLIC_URL);
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = MANUAL_PUBLIC_URL;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('取扱説明書の共有リンクをコピーしました！', 'success');
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        ['confirm-modal', 'manual-modal', 'settings-modal', 'save-modal', 'detail-modal'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el && !el.classList.contains('hidden')) closeModal(id);
+        });
+      }
+    });
 
     function showToast(message, type) {
       const container = document.getElementById('toast-container');
