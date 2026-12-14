@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="レシピ帳" />
@@ -28,385 +28,346 @@
         extend: {
           fontFamily: {
             sans: ['"Noto Sans JP"', 'system-ui', 'sans-serif'],
-          },
-          colors: {
-            cream: '#FAF8F5',
           }
         }
       }
     };
   </script>
 
-  <!-- Lucide Icons CDN (pinned stable UMD) -->
-  <script src="https://cdn.jsdelivr.net/npm/lucide@0.460.0/dist/umd/lucide.min.js" defer></script>
-
   <style>
     html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
       background-color: #FAF8F5;
       font-family: 'Noto Sans JP', system-ui, -apple-system, sans-serif;
       -webkit-tap-highlight-color: transparent;
+    }
+    .app-shell {
+      height: 100%;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .scroll-area {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       overscroll-behavior-y: contain;
     }
     button, label, a {
       touch-action: manipulation;
+      cursor: pointer;
     }
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
-    .safe-pb {
-      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-    }
-    .modal-sheet {
-      animation: sheetUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    @keyframes sheetUp {
-      from { transform: translateY(20px); opacity: 0; }
-      to { transform: translateY(0); opacity: 1; }
-    }
-    .toast-in {
-      animation: toastIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    }
-    @keyframes toastIn {
-      from { transform: translate(-50%, 14px); opacity: 0; }
-      to { transform: translate(-50%, 0); opacity: 1; }
-    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .safe-pb { padding-bottom: max(0.35rem, env(safe-area-inset-bottom)); }
     .line-clamp-2 {
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
-    .scroll-touch {
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior: contain;
+    @keyframes spinAnim {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
     }
+    .spinning { animation: spinAnim 0.8s linear infinite; }
+    @keyframes sheetUp {
+      from { transform: translateY(18px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .modal-sheet { animation: sheetUp 0.18s ease-out; }
   </style>
 </head>
-<body class="text-stone-800 min-h-screen pb-28 md:pb-12 selection:bg-orange-200 selection:text-orange-900">
+<body class="text-stone-800 selection:bg-orange-200 selection:text-orange-900">
 
-  <!-- ==================== ヘッダー ==================== -->
-  <header class="sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-stone-200/80">
-    <div class="max-w-5xl mx-auto px-4 h-14 md:h-16 flex items-center justify-between gap-2">
-      <!-- タイトル -->
-      <button type="button" onclick="switchTab('list')" class="flex items-center gap-2 text-left group shrink-0">
-        <span class="w-9 h-9 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-500 text-white flex items-center justify-center shadow-sm shadow-orange-200 group-active:scale-95 transition">
-          <i data-lucide="utensils-crossed" class="w-5 h-5"></i>
-        </span>
-        <div>
-          <h1 class="text-base md:text-lg font-bold tracking-tight text-stone-800 leading-tight">おいしかったレシピ帳</h1>
-          <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Gemini自動取り込み × Googleドライブ</p>
-        </div>
-      </button>
+  <!-- ==================== Flexbox 3段レイアウト（iframe/スマホでも絶対崩れない） ==================== -->
+  <div class="app-shell">
 
-      <!-- PC用 中央タブ -->
-      <nav class="hidden md:flex items-center bg-stone-200/60 p-1 rounded-2xl">
-        <button type="button" id="pc-tab-list" onclick="switchTab('list')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition flex items-center gap-1.5">
-          <i data-lucide="book-open" class="w-4 h-4"></i>
-          レシピ一覧
-        </button>
-        <button type="button" id="pc-tab-guide" onclick="switchTab('guide')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition flex items-center gap-1.5">
-          <i data-lucide="sparkles" class="w-4 h-4"></i>
-          Gemini自動登録・追加
-        </button>
-      </nav>
-
-      <!-- 右側 ステータスボタン -->
-      <div class="flex items-center gap-2">
-        <button type="button" id="header-sync-btn" onclick="syncFromDrive(true)" class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 active:scale-95 transition text-xs font-semibold shadow-sm" title="ドライブから最新レシピを自動取り込み">
-          <i id="header-sync-icon" data-lucide="refresh-cw" class="w-3.5 h-3.5 text-emerald-600"></i>
-          <span class="hidden sm:inline">同期</span>
-        </button>
-
-        <button type="button" id="drive-status-btn" onclick="openSettingsModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition active:scale-95 shadow-sm">
-          <span id="drive-status-dot" class="w-2 h-2 rounded-full"></span>
-          <span id="drive-status-label">ドライブ未連携</span>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <!-- ==================== メインコンテンツ ==================== -->
-  <main class="max-w-5xl mx-auto px-4 pt-4 md:pt-6">
-
-    <!-- ===== 画面1：レシピ一覧 ===== -->
-    <section id="view-list" class="space-y-4">
-
-      <!-- 未連携バナー（初回案内） -->
-      <div id="demo-banner" class="hidden bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-        <div class="flex items-start gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 mt-0.5">
-            <i data-lucide="cloud-off" class="w-4 h-4"></i>
-          </span>
-          <div class="text-xs leading-relaxed">
-            <p class="font-bold text-stone-800">お試しモード（端末内保存）で表示中</p>
-            <p class="text-stone-600">合言葉を入れるだけでGoogleドライブと連携し、夫婦のGeminiレシピが自動で届きます。</p>
-          </div>
-        </div>
-        <button type="button" onclick="openSettingsModal()" class="shrink-0 px-3 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95 transition">
-          連携設定
-        </button>
-      </div>
-
-      <!-- 連携中同期バー -->
-      <div id="connected-bar" class="hidden bg-emerald-50/80 border border-emerald-200/80 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 text-xs text-emerald-800 font-medium">
-          <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-600 shrink-0"></i>
-          <span id="connected-bar-text">Googleドライブ連携中</span>
-        </div>
-        <div class="flex items-center gap-2">
-          <a id="connected-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-xs font-semibold text-emerald-700 hover:underline items-center gap-1">
-            <span>フォルダを開く</span>
-            <i data-lucide="external-link" class="w-3 h-3"></i>
-          </a>
-          <button type="button" onclick="syncFromDrive(true)" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 active:scale-95 transition shadow-sm">
-            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
-            ドライブから取り込み
-          </button>
-        </div>
-      </div>
-
-      <!-- 検索バー -->
-      <div class="relative">
-        <i data-lucide="search" class="w-5 h-5 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-        <input
-          id="search-input"
-          type="search"
-          placeholder="料理名・食材・タグ・出典（クックパッド等）で検索..."
-          oninput="handleSearchInput(this.value)"
-          class="w-full pl-11 pr-10 py-3 rounded-2xl bg-white border border-stone-200/90 shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-orange-400/60 focus:border-orange-400 transition"
-        />
-        <button type="button" id="search-clear-btn" onclick="clearSearch()" class="hidden absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-stone-200 text-stone-600 flex items-center justify-center hover:bg-stone-300">
-          <i data-lucide="x" class="w-3.5 h-3.5"></i>
-        </button>
-      </div>
-
-      <!-- カテゴリチップ -->
-      <div id="category-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
-
-      <!-- 登録者フィルタ（複数人いるときのみ自動表示） -->
-      <div id="author-chips-wrap" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        <span class="text-[11px] font-semibold text-stone-400 shrink-0 mr-1 flex items-center gap-1">
-          <i data-lucide="users" class="w-3 h-3"></i>登録者:
-        </span>
-        <div id="author-chips" class="flex items-center gap-1.5"></div>
-      </div>
-
-      <!-- 件数 & 手入力追加 -->
-      <div class="flex items-center justify-between text-xs text-stone-500 px-0.5">
-        <span id="recipe-count-label">0件のレシピ</span>
-        <button type="button" onclick="openSaveModal(null)" class="inline-flex items-center gap-1 text-orange-600 font-bold hover:text-orange-700 active:scale-95 transition py-1">
-          <i data-lucide="plus-circle" class="w-4 h-4"></i>
-          手入力で追加
-        </button>
-      </div>
-
-      <!-- レシピカードグリッド -->
-      <div id="recipe-grid" class="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4"></div>
-
-      <!-- 空状態 -->
-      <div id="empty-state" class="hidden py-14 text-center bg-white rounded-3xl border border-stone-200/80 px-6">
-        <div class="text-4xl mb-3">🍽️</div>
-        <p class="font-bold text-stone-700 mb-1">該当するレシピが見つかりません</p>
-        <p class="text-xs text-stone-500 mb-4">検索キーワードやカテゴリを変えてみるか、Geminiから新しいレシピを登録してみてください。</p>
-        <button type="button" onclick="resetFilters()" class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition">
-          フィルタを解除する
-        </button>
-      </div>
-    </section>
-
-    <!-- ===== 画面2：Gemini自動登録ガイド & クイック追加 ===== -->
-    <section id="view-guide" class="hidden space-y-5">
-
-      <!-- 自動登録フローカード -->
-      <div class="bg-white rounded-3xl border border-stone-200/80 p-5 shadow-sm space-y-4">
-        <div class="flex items-center gap-2.5">
-          <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
-            <i data-lucide="sparkles" class="w-5 h-5"></i>
+    <!-- 1. 上部ヘッダー（固定高さ・shrink-0） -->
+    <header class="shrink-0 bg-[#FAF8F5] border-b border-stone-200 z-20">
+      <div class="max-w-5xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
+        <button type="button" onclick="switchTab('list', false)" class="flex items-center gap-2 text-left shrink-0">
+          <span class="w-9 h-9 rounded-2xl bg-gradient-to-br from-orange-400 to-orange-500 text-white flex items-center justify-center shadow-sm text-lg">
+            🍽️
           </span>
           <div>
-            <h2 class="text-base font-bold text-stone-800">普段のGeminiから自動でレシピ登録（無料・$0）</h2>
-            <p class="text-xs text-stone-500">食材相談・クックパッド・チラシ写真すべて同じ手順でOK！</p>
+            <h1 class="text-base font-bold tracking-tight text-stone-800 leading-tight">おいしかったレシピ帳</h1>
+            <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Gemini自動取り込み × Googleドライブ</p>
           </div>
-        </div>
+        </button>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
-            <div class="flex items-center gap-2 mb-1.5">
-              <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">1</span>
-              <span class="text-xs font-bold text-stone-800">専用Gemに相談・読込</span>
-            </div>
-            <p class="text-xs text-stone-600 leading-relaxed">
-              冷蔵庫の食材相談、クックパッドのURL/文章、スーパーのチラシ写真を専用Gemに送ります。
-            </p>
-          </div>
-          <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
-            <div class="flex items-center gap-2 mb-1.5">
-              <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">2</span>
-              <span class="text-xs font-bold text-stone-800">Googleドキュメント出力</span>
-            </div>
-            <p class="text-xs text-stone-600 leading-relaxed">
-              「レシピ帳用にまとめて」と伝え、回答下の<strong>「Googleドキュメントにエクスポート」</strong>をタップ（奥様は共有フォルダへ移動）。
-            </p>
-          </div>
-          <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
-            <div class="flex items-center gap-2 mb-1.5">
-              <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
-              <span class="text-xs font-bold text-stone-800">アプリを開く／同期で登録</span>
-            </div>
-            <p class="text-xs text-stone-600 leading-relaxed">
-              このアプリを開くか下の「同期」ボタンを押すと自動取り込み！画像もドキュメントに貼っておけば自動保存されます。
-            </p>
-          </div>
-        </div>
+        <!-- PC用 中央タブ -->
+        <nav class="hidden md:flex items-center bg-stone-200/70 p-1 rounded-2xl">
+          <button type="button" id="pc-tab-list" onclick="switchTab('list', false)" class="px-4 py-1.5 rounded-xl text-sm font-bold transition">
+            📖 レシピ一覧
+          </button>
+          <button type="button" id="pc-tab-guide" onclick="switchTab('guide')" class="px-4 py-1.5 rounded-xl text-sm font-semibold transition">
+            ✨ Gemini自動登録・追加
+          </button>
+        </nav>
 
-        <!-- 専用Gemプロンプトコピー -->
-        <div class="bg-amber-50/70 border border-amber-200/70 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="text-xs">
-            <p class="font-bold text-stone-800 mb-0.5">夫婦それぞれのGeminiに「専用Gem」を作っておくと超ラク！</p>
-            <p class="text-stone-600">下のボタンでカスタム指示をコピーして、Geminiの「Gemを作成」に貼り付けるだけです。</p>
-          </div>
-          <button type="button" onclick="copyGemPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition">
-            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
-            専用Gemプロンプトをコピー
+        <!-- 右側 ステータスボタン -->
+        <div class="flex items-center gap-1.5">
+          <button type="button" id="header-sync-btn" onclick="syncFromDrive(true, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-700 hover:bg-stone-50 active:scale-95 transition text-xs font-bold shadow-sm">
+            <svg id="header-sync-icon" class="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+            <span class="hidden sm:inline">同期</span>
+          </button>
+
+          <button type="button" id="drive-status-btn" onclick="openSettingsModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 shadow-sm">
+            <span id="drive-status-dot" class="w-2 h-2 rounded-full"></span>
+            <span id="drive-status-label">ドライブ未連携</span>
           </button>
         </div>
       </div>
+    </header>
 
-      <!-- クイック登録（コピペ自動整形：API課金ゼロ） -->
-      <div class="bg-white rounded-3xl border border-stone-200/80 p-5 shadow-sm space-y-3.5">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h3 class="text-base font-bold text-stone-800 flex items-center gap-1.5">
-              <i data-lucide="clipboard-paste" class="w-4 h-4 text-orange-500"></i>
-              今すぐコピペで登録（API不要・無料）
-            </h3>
-            <p class="text-xs text-stone-500 mt-0.5">Geminiやクックパッドのレシピ文章を貼るだけで自動整理して保存できます。</p>
-          </div>
-          <button type="button" onclick="insertSamplePasteText()" class="shrink-0 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
-            サンプルを入れる
-          </button>
-        </div>
+    <!-- 2. メインスクロール領域（flex-1 overflow-y-auto） -->
+    <main id="main-scroll" class="scroll-area">
+      <div class="max-w-5xl mx-auto px-3 sm:px-4 pt-4 pb-8">
 
-        <textarea
-          id="paste-textarea"
-          rows="7"
-          placeholder="ここにGeminiが出力したレシピ文章（専用Gem形式や通常のレシピ文）を貼り付けてください..."
-          class="w-full p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400/60 focus:bg-white transition"
-        ></textarea>
+        <!-- ===== 画面1：レシピ一覧 ===== -->
+        <section id="view-list" class="space-y-4">
 
-        <!-- Gemini画像同時添付 -->
-        <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div class="flex items-center gap-2">
-            <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
-              <i data-lucide="image-plus" class="w-4 h-4 text-orange-500"></i>
-              <span>Geminiの料理画像も添付</span>
-              <input id="paste-photo-input" type="file" accept="image/*" class="hidden" onchange="handlePastePhotoSelect(event)" />
-            </label>
-            <span id="paste-photo-status" class="text-xs text-emerald-700 font-semibold hidden">画像セット済み ✓</span>
-          </div>
-
-          <div class="flex items-center gap-2 w-full sm:w-auto">
-            <button type="button" onclick="openSaveModal(null)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
-              ゼロから手入力
-            </button>
-            <button type="button" onclick="parseAndOpenSaveModal()" class="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-sm shadow-orange-200 flex items-center justify-center gap-1.5 active:scale-95 transition">
-              <i data-lucide="wand-2" class="w-4 h-4"></i>
-              自動整理して保存へ進む
+          <!-- 未連携バナー -->
+          <div id="demo-banner" class="hidden bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div class="text-xs leading-relaxed min-w-0">
+              <p class="font-bold text-stone-800">お試しモード（端末内保存）で表示中</p>
+              <p class="text-stone-600">合言葉を入れるとGoogleドライブと連携し、夫婦のGeminiレシピが自動で届きます。</p>
+            </div>
+            <button type="button" onclick="openSettingsModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+              連携設定
             </button>
           </div>
-        </div>
+
+          <!-- 連携中同期バー -->
+          <div id="connected-bar" class="hidden bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 text-xs text-emerald-800 font-bold">
+              <span>✅</span>
+              <span id="connected-bar-text">Googleドライブ連携中</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <a id="connected-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden text-xs font-bold text-emerald-700 underline">
+                フォルダを開く
+              </a>
+              <button type="button" onclick="syncFromDrive(true, false)" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold active:scale-95 transition shadow-sm">
+                ↻ ドライブから取り込み
+              </button>
+            </div>
+          </div>
+
+          <!-- 検索バー -->
+          <div class="relative">
+            <svg class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="料理名・食材・タグ・出典（クックパッド等）で検索..."
+              oninput="handleSearchInput(this.value)"
+              class="w-full pl-10 pr-10 py-3 rounded-2xl bg-white border border-stone-200 shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-orange-400"
+            />
+            <button type="button" id="search-clear-btn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-stone-200 text-stone-600 flex items-center justify-center text-xs font-bold">
+              ✕
+            </button>
+          </div>
+
+          <!-- カテゴリチップ -->
+          <div id="category-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
+
+          <!-- 登録者フィルタ -->
+          <div id="author-chips-wrap" class="hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span class="text-[11px] font-bold text-stone-400 shrink-0 mr-1">登録者:</span>
+            <div id="author-chips" class="flex items-center gap-1.5"></div>
+          </div>
+
+          <!-- 件数 & 手入力追加 -->
+          <div class="flex items-center justify-between text-xs text-stone-500 px-0.5">
+            <span id="recipe-count-label">0件のレシピ</span>
+            <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-orange-600 font-bold active:scale-95 transition py-1 px-2 rounded-lg hover:bg-orange-50">
+              ＋ 手入力で追加
+            </button>
+          </div>
+
+          <!-- レシピカードグリッド -->
+          <div id="recipe-grid" class="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4"></div>
+
+          <!-- 空状態 -->
+          <div id="empty-state" class="hidden py-12 text-center bg-white rounded-3xl border border-stone-200 px-6">
+            <div class="text-4xl mb-3">🍽️</div>
+            <p class="font-bold text-stone-700 mb-1">該当するレシピが見つかりません</p>
+            <p class="text-xs text-stone-500 mb-4">検索条件を変えてみるか、Geminiから新しいレシピを取り込んでみてください。</p>
+            <button type="button" onclick="resetFilters()" class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold">
+              フィルタを解除する
+            </button>
+          </div>
+        </section>
+
+        <!-- ===== 画面2：Gemini自動登録ガイド & クイック追加 ===== -->
+        <section id="view-guide" class="hidden space-y-5">
+
+          <!-- 自動登録フローカード -->
+          <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
+            <div class="flex items-center gap-2.5">
+              <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 text-xl">✨</span>
+              <div>
+                <h2 class="text-base font-bold text-stone-800">普段のGeminiから自動でレシピ登録（無料・$0）</h2>
+                <p class="text-xs text-stone-500">食材相談・クックパッド・チラシ写真すべて同じ手順でOK！</p>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">1</span>
+                  <span class="text-xs font-bold text-stone-800">専用Gemに相談・読込</span>
+                </div>
+                <p class="text-xs text-stone-600 leading-relaxed">食材相談、クックパッドのURL/文章、スーパーのチラシ写真を専用Gemに送ります。</p>
+              </div>
+              <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">2</span>
+                  <span class="text-xs font-bold text-stone-800">Googleドキュメント出力</span>
+                </div>
+                <p class="text-xs text-stone-600 leading-relaxed">「レシピ帳用にまとめて」→<strong>「Googleドキュメントにエクスポート」</strong>をタップ（奥様は共有フォルダへ移動）。</p>
+              </div>
+              <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
+                  <span class="text-xs font-bold text-stone-800">アプリ起動／同期で登録</span>
+                </div>
+                <p class="text-xs text-stone-600 leading-relaxed">このアプリを開くか下の「同期」ボタン1タップで自動取り込みされます！</p>
+              </div>
+            </div>
+
+            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="text-xs">
+                <p class="font-bold text-stone-800 mb-0.5">夫婦それぞれのGeminiに「専用Gem」を作成</p>
+                <p class="text-stone-600">下のボタンでカスタム指示をコピーして、Geminiの「Gemを作成」に貼り付けるだけです。</p>
+              </div>
+              <button type="button" onclick="copyGemPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
+                📋 専用Gemプロンプトをコピー
+              </button>
+            </div>
+          </div>
+
+          <!-- クイック登録（コピペ自動整形：API課金ゼロ） -->
+          <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-bold text-stone-800">📝 今すぐコピペで登録（API不要・無料）</h3>
+                <p class="text-xs text-stone-500 mt-0.5">Geminiやクックパッドの文章を貼るだけで自動整理して保存できます。</p>
+              </div>
+              <button type="button" onclick="insertSamplePasteText()" class="shrink-0 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
+                サンプル入力
+              </button>
+            </div>
+
+            <textarea
+              id="paste-textarea"
+              rows="6"
+              placeholder="ここにGeminiが出力したレシピ文章を貼り付けてください..."
+              class="w-full p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
+            ></textarea>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div class="flex items-center gap-2">
+                <label class="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
+                  <span>📷 Geminiの料理画像も添付</span>
+                  <input id="paste-photo-input" type="file" accept="image/*" class="hidden" onchange="handlePastePhotoSelect(event)" />
+                </label>
+                <span id="paste-photo-status" class="text-xs text-emerald-700 font-bold hidden">画像セット済 ✓</span>
+              </div>
+
+              <div class="flex items-center gap-2 w-full sm:w-auto">
+                <button type="button" onclick="openSaveModal(null, true)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
+                  ゼロから手入力
+                </button>
+                <button type="button" onclick="parseAndOpenSaveModal()" class="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-sm active:scale-95 transition">
+                  ✨ 自動整理して保存へ
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
       </div>
-    </section>
+    </main>
 
-  </main>
-
-  <!-- ==================== スマホ下部固定ナビゲーション ==================== -->
-  <nav class="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200/90 shadow-[0_-4px_16px_rgba(0,0,0,0.04)] safe-pb">
-    <div class="grid grid-cols-5 h-16 max-w-lg mx-auto px-1">
-      <button type="button" id="sp-nav-list" onclick="switchTab('list', false)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95">
-        <i data-lucide="book-open" class="w-5 h-5"></i>
-        <span>一覧</span>
-      </button>
-      <button type="button" id="sp-nav-fav" onclick="switchTab('list', true)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95">
-        <i data-lucide="heart" class="w-5 h-5"></i>
-        <span>お気に入り</span>
-      </button>
-      <button type="button" id="sp-nav-guide" onclick="switchTab('guide')" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95">
-        <span class="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-sm shadow-orange-200">
-          <i data-lucide="plus" class="w-5 h-5"></i>
-        </span>
-        <span class="text-orange-600 leading-none">登録</span>
-      </button>
-      <button type="button" onclick="syncFromDrive(true)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:text-emerald-600 active:scale-95 transition">
-        <i id="sp-sync-icon" data-lucide="refresh-cw" class="w-5 h-5"></i>
-        <span>同期</span>
-      </button>
-      <button type="button" onclick="openSettingsModal()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:text-stone-800 active:scale-95 transition">
-        <i data-lucide="settings" class="w-5 h-5"></i>
-        <span>設定</span>
-      </button>
-    </div>
-  </nav>
+    <!-- 3. スマホ下部ナビゲーション（fixedを使わずshrink-0で完全固定！絶対崩れず確実にタップ反応） -->
+    <nav class="md:hidden shrink-0 bg-white border-t border-stone-200 shadow-[0_-2px_10px_rgba(0,0,0,0.04)] safe-pb z-20">
+      <div class="grid grid-cols-5 h-16 max-w-lg mx-auto">
+        <button type="button" id="sp-nav-list" onclick="switchTab('list', false)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <span>一覧</span>
+        </button>
+        <button type="button" id="sp-nav-fav" onclick="switchTab('list', true)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+          <span>お気に入り</span>
+        </button>
+        <button type="button" id="sp-nav-guide" onclick="switchTab('guide')" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-orange-50 transition">
+          <span class="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-sm">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </span>
+          <span class="text-orange-600 leading-none">登録</span>
+        </button>
+        <button type="button" onclick="syncFromDrive(true, false)" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
+          <svg id="sp-sync-icon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>同期</span>
+        </button>
+        <button type="button" onclick="openSettingsModal()" class="flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-stone-500 active:bg-stone-100 transition">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>設定</span>
+        </button>
+      </div>
+    </nav>
+  </div>
 
   <!-- ==================== モーダル1：食後30秒保存・編集モーダル ==================== -->
   <div id="save-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'save-modal')">
-    <div class="modal-sheet bg-white w-full md:max-w-xl max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-      <!-- ヘッダー -->
+    <div class="modal-sheet bg-white w-full md:max-w-xl max-h-[90vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
         <div>
           <h3 id="save-modal-title" class="text-base font-bold text-stone-800">美味しかった！レシピを保存</h3>
           <p class="text-[11px] text-stone-500">評価と感想を入れてサクッと保存できます</p>
         </div>
-        <button type="button" onclick="closeModal('save-modal')" class="w-8 h-8 rounded-full bg-stone-100 text-stone-500 flex items-center justify-center hover:bg-stone-200">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
+        <button type="button" onclick="closeModal('save-modal')" class="w-9 h-9 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center font-bold">✕</button>
       </div>
 
-      <!-- 本体 -->
-      <div class="overflow-y-auto scroll-touch px-5 py-4 space-y-4">
-        <!-- 料理名 -->
+      <div class="overflow-y-auto px-5 py-4 space-y-4 flex-1">
         <div>
           <label class="block text-xs font-bold text-stone-600 mb-1">料理名 <span class="text-orange-500">*</span></label>
-          <input id="save-title" type="text" placeholder="例：豚バラとキャベツのうま塩にんにく炒め" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-orange-400/60 focus:bg-white" />
+          <input id="save-title" type="text" placeholder="例：豚バラとキャベツのうま塩にんにく炒め" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white" />
         </div>
 
-        <!-- 星評価（デフォルト5） -->
         <div>
           <label class="block text-xs font-bold text-stone-600 mb-1.5">おいしさ評価</label>
           <div id="save-stars" class="flex items-center gap-1.5"></div>
         </div>
 
-        <!-- 写真アップロード（Gemini生成画像／カメラ） -->
         <div>
           <label class="block text-xs font-bold text-stone-600 mb-1.5">料理写真（Geminiで作った画像・スマホ写真）</label>
           <div id="save-photo-preview-wrap" class="hidden relative mb-2 rounded-2xl overflow-hidden border border-stone-200 bg-stone-100">
             <img id="save-photo-preview" src="" alt="料理写真プレビュー" class="w-full h-44 object-cover" />
-            <button type="button" onclick="clearSavePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-xl bg-stone-900/70 text-white text-xs font-bold flex items-center gap-1">
-              <i data-lucide="trash-2" class="w-3 h-3"></i>外す
-            </button>
+            <button type="button" onclick="clearSavePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-xl bg-stone-900/75 text-white text-xs font-bold">外す</button>
           </div>
-          <label class="cursor-pointer w-full py-2.5 px-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:bg-orange-50/60 hover:border-orange-300 flex items-center justify-center gap-2 text-xs font-bold text-stone-700 transition">
-            <i data-lucide="camera" class="w-4 h-4 text-orange-500"></i>
-            <span>写真を選ぶ（自動で軽量圧縮されます）</span>
+          <label class="w-full py-2.5 px-4 rounded-xl border border-dashed border-stone-300 bg-stone-50 hover:bg-orange-50 flex items-center justify-center gap-2 text-xs font-bold text-stone-700">
+            <span>📷 写真を選ぶ（自動で軽量圧縮されます）</span>
             <input id="save-photo-input" type="file" accept="image/*" class="hidden" onchange="handleSavePhotoSelect(event)" />
           </label>
         </div>
 
-        <!-- 次回の改善・感想メモ -->
         <div>
           <label class="block text-xs font-bold text-stone-600 mb-1">次回の改善・感想メモ</label>
-          <textarea id="save-memo" rows="2" placeholder="例：黒胡椒を多めに振ると最高！次はもやしも足してみたい。" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400/60 focus:bg-white"></textarea>
+          <textarea id="save-memo" rows="2" placeholder="例：黒胡椒を多めに振ると最高！" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"></textarea>
         </div>
 
-        <!-- 基本メタ（カテゴリ・時間・人数・出典・登録者） -->
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs font-bold text-stone-600 mb-1">カテゴリ</label>
-            <select id="save-category" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400/60">
+            <select id="save-category" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm">
               <option value="主菜">主菜</option>
               <option value="副菜">副菜</option>
               <option value="汁物">汁物</option>
@@ -416,25 +377,23 @@
           </div>
           <div>
             <label class="block text-xs font-bold text-stone-600 mb-1">調理時間</label>
-            <input id="save-cookTime" type="text" placeholder="15分" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400/60" />
+            <input id="save-cookTime" type="text" placeholder="15分" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
           </div>
           <div>
             <label class="block text-xs font-bold text-stone-600 mb-1">出典</label>
-            <input id="save-source" type="text" placeholder="Gemini / クックパッド / チラシ" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400/60" />
+            <input id="save-source" type="text" placeholder="Gemini / クックパッド / チラシ" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
           </div>
           <div>
             <label class="block text-xs font-bold text-stone-600 mb-1">登録者</label>
-            <input id="save-author" type="text" placeholder="例：夫 / 嫁" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400/60" />
+            <input id="save-author" type="text" placeholder="例：夫 / 嫁" class="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm" />
           </div>
         </div>
 
-        <!-- 折りたたみ詳細（人数・タグ・材料・手順） -->
-        <details id="save-details-accordion" class="bg-stone-50 rounded-2xl border border-stone-200/80 overflow-hidden">
-          <summary class="px-4 py-3 text-xs font-bold text-stone-700 cursor-pointer select-none flex items-center justify-between">
-            <span>材料・手順・タグの詳細を確認／編集する</span>
-            <i data-lucide="chevron-down" class="w-4 h-4 text-stone-400"></i>
+        <details id="save-details-accordion" class="bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden">
+          <summary class="px-4 py-3 text-xs font-bold text-stone-700 cursor-pointer select-none">
+            ▾ 材料・手順・タグの詳細を確認／編集する
           </summary>
-          <div class="px-4 pb-4 pt-1 space-y-3 border-t border-stone-200/70">
+          <div class="px-4 pb-4 pt-2 space-y-3 border-t border-stone-200">
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-[11px] font-bold text-stone-500 mb-1">人数</label>
@@ -447,237 +406,153 @@
             </div>
             <div>
               <label class="block text-[11px] font-bold text-stone-500 mb-1">材料（1行に1品、「材料名: 分量」形式）</label>
-              <textarea id="save-ingredients" rows="4" placeholder="豚バラ薄切り肉: 200g&#10;キャベツ: 1/4玉" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs leading-relaxed"></textarea>
+              <textarea id="save-ingredients" rows="4" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs leading-relaxed"></textarea>
             </div>
             <div>
               <label class="block text-[11px] font-bold text-stone-500 mb-1">作り方（1行に1ステップ）</label>
-              <textarea id="save-steps" rows="4" placeholder="キャベツはざく切り、豚肉は4cm幅に切る。&#10;フライパンで炒めて味付けする。" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs leading-relaxed"></textarea>
+              <textarea id="save-steps" rows="4" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs leading-relaxed"></textarea>
             </div>
           </div>
         </details>
       </div>
 
-      <!-- フッター -->
       <div class="px-5 py-3.5 border-t border-stone-100 bg-white flex items-center gap-2.5 shrink-0 safe-pb">
-        <button type="button" onclick="closeModal('save-modal')" class="px-4 py-3 rounded-2xl bg-stone-100 text-stone-600 text-sm font-bold active:scale-95 transition">
-          キャンセル
-        </button>
-        <button type="button" id="save-submit-btn" onclick="submitSaveModal()" class="flex-1 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md shadow-orange-200 flex items-center justify-center gap-1.5 active:scale-95 transition">
-          <i data-lucide="check" class="w-4 h-4"></i>
-          レシピ帳に保存する
-        </button>
+        <button type="button" onclick="closeModal('save-modal')" class="px-4 py-3 rounded-2xl bg-stone-100 text-stone-600 text-sm font-bold active:scale-95 transition">キャンセル</button>
+        <button type="button" id="save-submit-btn" onclick="submitSaveModal()" class="flex-1 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md active:scale-95 transition">✓ レシピ帳に保存する</button>
       </div>
     </div>
   </div>
 
   <!-- ==================== モーダル2：レシピ詳細＆調理モード ==================== -->
   <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'detail-modal')">
-    <div class="modal-sheet bg-white w-full md:max-w-2xl max-h-[94vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-      <!-- スクロール領域 -->
-      <div id="detail-scroll" class="overflow-y-auto scroll-touch flex-1">
-        <!-- トップビジュアル -->
+    <div class="modal-sheet bg-white w-full md:max-w-2xl max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div id="detail-scroll" class="overflow-y-auto flex-1">
         <div class="relative">
           <div id="detail-hero" class="w-full h-56 sm:h-64 bg-stone-100 flex items-center justify-center overflow-hidden"></div>
-
-          <!-- 閉じる＆お気に入り -->
           <div class="absolute top-3 left-3 right-3 flex items-center justify-between">
-            <button type="button" onclick="closeModal('detail-modal')" class="w-9 h-9 rounded-full bg-white/90 backdrop-blur text-stone-700 shadow flex items-center justify-center active:scale-95 transition">
-              <i data-lucide="x" class="w-5 h-5"></i>
-            </button>
+            <button type="button" onclick="closeModal('detail-modal')" class="w-10 h-10 rounded-full bg-white/95 text-stone-700 shadow font-bold flex items-center justify-center active:scale-95">✕</button>
             <div class="flex items-center gap-2">
-              <label class="cursor-pointer px-3 h-9 rounded-full bg-white/90 backdrop-blur text-stone-700 shadow flex items-center gap-1.5 text-xs font-bold active:scale-95 transition">
-                <i data-lucide="camera" class="w-4 h-4 text-orange-500"></i>
-                <span>写真</span>
+              <label class="px-3.5 h-10 rounded-full bg-white/95 text-stone-700 shadow flex items-center gap-1 text-xs font-bold active:scale-95">
+                <span>📷 写真</span>
                 <input id="detail-photo-input" type="file" accept="image/*" class="hidden" onchange="handleDetailPhotoUpload(event)" />
               </label>
-              <button type="button" id="detail-fav-btn" onclick="toggleDetailFavorite()" class="w-9 h-9 rounded-full bg-white/90 backdrop-blur shadow flex items-center justify-center active:scale-95 transition">
-                <i data-lucide="heart" class="w-5 h-5"></i>
-              </button>
+              <button type="button" id="detail-fav-btn" onclick="toggleDetailFavorite()" class="w-10 h-10 rounded-full bg-white/95 shadow flex items-center justify-center text-lg active:scale-95"></button>
             </div>
           </div>
         </div>
 
-        <!-- コンテンツ -->
         <div class="px-5 py-5 space-y-5">
-          <!-- タイトル＆メタ -->
           <div>
             <div class="flex flex-wrap items-center gap-1.5 mb-2">
               <span id="detail-category" class="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"></span>
               <span id="detail-cookTime" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
               <span id="detail-servings" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
-              <span id="detail-source" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/70 text-[11px] font-semibold"></span>
-              <span id="detail-author" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70 text-[11px] font-semibold"></span>
+              <span id="detail-source" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold"></span>
+              <span id="detail-author" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold"></span>
             </div>
 
             <h2 id="detail-title" class="text-xl font-bold text-stone-800 leading-snug"></h2>
-
-            <!-- 星評価 & 日付 -->
             <div class="flex items-center justify-between mt-2.5">
               <div id="detail-stars" class="flex items-center gap-1"></div>
               <span id="detail-savedAt" class="text-[11px] text-stone-400"></span>
             </div>
-
-            <!-- タグ -->
             <div id="detail-tags" class="flex flex-wrap gap-1.5 mt-3"></div>
           </div>
 
-          <!-- 写真未設定時の誘導ボタン -->
-          <div id="detail-no-photo-cta" class="hidden bg-orange-50/80 border border-orange-200/70 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+          <div id="detail-no-photo-cta" class="hidden bg-orange-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
             <div class="text-xs">
               <p class="font-bold text-stone-800">まだ料理写真が登録されていません</p>
               <p class="text-stone-600">Geminiで作った画像や食卓の写真を1タップで追加できます。</p>
             </div>
-            <label class="cursor-pointer shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+            <label class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95">
               写真を追加
               <input type="file" accept="image/*" class="hidden" onchange="handleDetailPhotoUpload(event)" />
             </label>
           </div>
 
-          <!-- 感想・改善メモ（自動保存） -->
-          <div class="bg-amber-50/60 border border-amber-200/70 rounded-2xl p-3.5">
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
             <div class="flex items-center justify-between mb-1.5">
-              <label class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                <i data-lucide="sticky-note" class="w-3.5 h-3.5 text-amber-600"></i>
-                感想・次回の改善メモ
-              </label>
-              <span id="detail-memo-status" class="text-[11px] font-semibold text-emerald-700"></span>
+              <label class="text-xs font-bold text-amber-900">📝 感想・次回の改善メモ</label>
+              <span id="detail-memo-status" class="text-[11px] font-bold text-emerald-700"></span>
             </div>
             <textarea
               id="detail-memo"
               rows="2"
               oninput="handleDetailMemoInput(this.value)"
               placeholder="味つけのコツや家族の反応をメモ（自動保存されます）..."
-              class="w-full bg-white/80 px-3 py-2 rounded-xl border border-amber-200/80 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-orange-400/50"
+              class="w-full bg-white px-3 py-2 rounded-xl border border-amber-200 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-orange-400"
             ></textarea>
           </div>
 
-          <!-- 調理モード案内 -->
-          <div class="flex items-center justify-between bg-stone-50 rounded-2xl px-3.5 py-2.5 border border-stone-200/70">
-            <div class="flex items-center gap-2 text-xs font-bold text-stone-700">
-              <i data-lucide="chef-hat" class="w-4 h-4 text-orange-500"></i>
-              <span>調理モード（タップでチェック）</span>
-            </div>
-            <button type="button" onclick="resetCookingChecks()" class="text-[11px] font-bold text-stone-500 hover:text-orange-600">
-              チェックをリセット
-            </button>
+          <div class="flex items-center justify-between bg-stone-50 rounded-2xl px-3.5 py-2.5 border border-stone-200">
+            <span class="text-xs font-bold text-stone-700">👨‍🍳 調理モード（タップでチェック）</span>
+            <button type="button" onclick="resetCookingChecks()" class="text-[11px] font-bold text-stone-500 hover:text-orange-600">リセット</button>
           </div>
 
-          <!-- 材料リスト -->
           <div>
-            <h3 class="text-sm font-bold text-stone-800 mb-2.5 flex items-center gap-1.5">
-              <i data-lucide="shopping-basket" class="w-4 h-4 text-orange-500"></i>
-              材料
-              <span id="detail-ing-progress" class="text-xs font-normal text-stone-400 ml-1"></span>
-            </h3>
-            <ul id="detail-ingredients" class="divide-y divide-stone-100 bg-stone-50/70 rounded-2xl border border-stone-200/70 overflow-hidden"></ul>
+            <h3 class="text-sm font-bold text-stone-800 mb-2.5">🧺 材料 <span id="detail-ing-progress" class="text-xs font-normal text-stone-400 ml-1"></span></h3>
+            <ul id="detail-ingredients" class="divide-y divide-stone-100 bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden"></ul>
           </div>
 
-          <!-- 作り方ステップ -->
           <div>
-            <h3 class="text-sm font-bold text-stone-800 mb-2.5 flex items-center gap-1.5">
-              <i data-lucide="flame" class="w-4 h-4 text-orange-500"></i>
-              作り方
-              <span id="detail-step-progress" class="text-xs font-normal text-stone-400 ml-1"></span>
-            </h3>
+            <h3 class="text-sm font-bold text-stone-800 mb-2.5">🔥 作り方 <span id="detail-step-progress" class="text-xs font-normal text-stone-400 ml-1"></span></h3>
             <ol id="detail-steps" class="space-y-2.5"></ol>
           </div>
 
-          <!-- アクションフッター -->
           <div class="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 pb-6 safe-pb">
             <div class="flex items-center gap-2">
-              <button type="button" onclick="openEditFromDetail()" class="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition">
-                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-                内容を編集
-              </button>
-              <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold items-center gap-1.5 transition">
-                <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
-                元のDoc
-              </a>
+              <button type="button" onclick="openEditFromDetail()" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 内容を編集</button>
+              <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">📄 元のDoc</a>
             </div>
-            <button type="button" onclick="requestDeleteRecipe()" class="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold flex items-center gap-1.5 active:scale-95 transition">
-              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-              削除
-            </button>
+            <button type="button" onclick="requestDeleteRecipe()" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold active:scale-95">🗑️ 削除</button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- ==================== モーダル3：設定モーダル（Googleドライブ連携＆合言葉） ==================== -->
+  <!-- ==================== モーダル3：設定モーダル ==================== -->
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'settings-modal')">
-    <div class="modal-sheet bg-white w-full md:max-w-lg max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-            <i data-lucide="hard-drive" class="w-4 h-4"></i>
-          </span>
-          <div>
-            <h3 class="text-base font-bold text-stone-800">Googleドライブ連携設定</h3>
-            <p class="text-[11px] text-stone-500">合言葉（パスコード）を入れるだけで連携できます</p>
-          </div>
+    <div class="modal-sheet bg-white w-full md:max-w-lg max-h-[90vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-base font-bold text-stone-800">⚙️ Googleドライブ連携設定</h3>
+          <p class="text-[11px] text-stone-500">合言葉（パスコード）を入れるだけで連携できます</p>
         </div>
-        <button type="button" onclick="closeModal('settings-modal')" class="w-8 h-8 rounded-full bg-stone-100 text-stone-500 flex items-center justify-center hover:bg-stone-200">
-          <i data-lucide="x" class="w-4 h-4"></i>
-        </button>
+        <button type="button" onclick="closeModal('settings-modal')" class="w-9 h-9 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center font-bold">✕</button>
       </div>
 
-      <div class="overflow-y-auto scroll-touch px-5 py-4 space-y-4 safe-pb">
-        <!-- 合言葉（パスコード）入力 -->
+      <div class="overflow-y-auto px-5 py-4 space-y-4 safe-pb">
         <div>
           <label class="block text-xs font-bold text-stone-600 mb-1">合言葉（パスコード） <span class="text-orange-500">*</span></label>
-          <input
-            id="settings-passcode"
-            type="password"
-            placeholder="初期値: recipe2026"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400/60 focus:bg-white"
-          />
-          <p class="text-[11px] text-stone-400 mt-1">家族共通の合言葉です（初期値: <code class="bg-stone-100 px-1 rounded">recipe2026</code>）。</p>
+          <input id="settings-passcode" type="password" placeholder="初期値: recipe2026" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:bg-white" />
+          <p class="text-[11px] text-stone-400 mt-1">初期値: <code class="bg-stone-100 px-1 rounded">recipe2026</code></p>
         </div>
 
-        <!-- GAS URL入力（既定値セット済、折りたたみ） -->
-        <details id="gas-url-details" class="bg-stone-50 rounded-2xl border border-stone-200/80 overflow-hidden">
-          <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none flex items-center justify-between">
-            <span>接続先 GAS ウェブアプリURL（設定済み）</span>
-            <i data-lucide="chevron-down" class="w-4 h-4 text-stone-400"></i>
-          </summary>
-          <div class="px-3.5 pb-3 pt-1 border-t border-stone-200/70">
-            <input
-              id="settings-gas-url"
-              type="url"
-              placeholder="https://script.google.com/macros/s/.../exec"
-              class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400/60"
-            />
-            <p class="text-[11px] text-stone-400 mt-1">通常は変更不要です。GASを再デプロイしてURLが変わった場合のみ書き換えてください。</p>
+        <details class="bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden">
+          <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none">▾ 接続先 GAS URL（設定済み）</summary>
+          <div class="px-3.5 pb-3 pt-1 border-t border-stone-200">
+            <input id="settings-gas-url" type="url" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
           </div>
         </details>
 
-        <!-- 連携済みドライブフォルダリンク -->
         <div id="settings-drive-links" class="hidden bg-stone-50 border border-stone-200 rounded-2xl p-3.5 space-y-2">
-          <p class="text-xs font-bold text-stone-700 flex items-center gap-1.5">
-            <i data-lucide="folder-open" class="w-4 h-4 text-emerald-600"></i>
-            連携中のGoogleドライブフォルダ
-          </p>
+          <p class="text-xs font-bold text-stone-700">📁 連携中のGoogleドライブフォルダ</p>
           <div id="settings-folder-list" class="space-y-1.5 text-xs"></div>
         </div>
 
-        <!-- ボタン群 -->
         <div class="flex flex-col sm:flex-row gap-2 pt-1">
-          <button type="button" id="settings-connect-btn" onclick="saveAndConnectDrive()" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm flex items-center justify-center gap-1.5 active:scale-95 transition">
-            <i data-lucide="link" class="w-4 h-4"></i>
-            保存してドライブと同期する
+          <button type="button" id="settings-connect-btn" onclick="saveAndConnectDrive()" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm active:scale-95 transition">
+            🔗 保存してドライブと同期する
           </button>
-          <button type="button" id="settings-disconnect-btn" onclick="disconnectDrive()" class="hidden px-4 py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-bold active:scale-95 transition">
+          <button type="button" id="settings-disconnect-btn" onclick="disconnectDrive()" class="hidden px-4 py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-bold active:scale-95">
             連携を解除
           </button>
         </div>
 
-        <!-- お試しデータリセット -->
         <div class="pt-3 border-t border-stone-100 flex items-center justify-between">
           <span class="text-[11px] text-stone-400">お試しデータ（ローカル保存分）</span>
-          <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">
-            初期サンプル3件に戻す
-          </button>
+          <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
       </div>
     </div>
@@ -686,34 +561,21 @@
   <!-- ==================== カスタム削除確認ダイアログ ==================== -->
   <div id="confirm-modal" class="hidden fixed inset-0 z-[60] bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="backdropClose(event, 'confirm-modal')">
     <div class="modal-sheet bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
-      <div class="flex items-start gap-3">
-        <span class="w-10 h-10 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
-        </span>
-        <div>
-          <h4 class="text-base font-bold text-stone-800">このレシピを削除しますか？</h4>
-          <p id="confirm-message" class="text-xs text-stone-500 mt-1 leading-relaxed"></p>
-        </div>
+      <div>
+        <h4 class="text-base font-bold text-stone-800">⚠️ このレシピを削除しますか？</h4>
+        <p id="confirm-message" class="text-xs text-stone-500 mt-1.5 leading-relaxed"></p>
       </div>
       <div class="flex items-center gap-2.5">
-        <button type="button" onclick="closeModal('confirm-modal')" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold active:scale-95 transition">
-          やめる
-        </button>
-        <button type="button" id="confirm-delete-btn" onclick="executeDeleteRecipe()" class="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold active:scale-95 transition">
-          削除する
-        </button>
+        <button type="button" onclick="closeModal('confirm-modal')" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold active:scale-95">やめる</button>
+        <button type="button" id="confirm-delete-btn" onclick="executeDeleteRecipe()" class="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold active:scale-95">削除する</button>
       </div>
     </div>
   </div>
 
   <!-- ==================== トースト通知 ==================== -->
-  <div id="toast-container" class="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[70] pointer-events-none"></div>
+  <div id="toast-container" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[70] pointer-events-none"></div>
 
-  <!-- ==================== アプリケーションロジック ==================== -->
   <script>
-    // ============================================================
-    // 定数 & デフォルトGAS API URL
-    // ============================================================
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyY3xqAnhJdvk9gd8Tf1ZU36cp_764ChF9tW7ZGlg8jK5a6y8-9Ssi4EcfB5UfA_dfBCQ/exec';
 
     const STORAGE_KEYS = {
@@ -865,9 +727,6 @@
       }
     ];
 
-    // ============================================================
-    // アプリ状態
-    // ============================================================
     const state = {
       isGasHosted: (typeof google !== 'undefined' && google.script && google.script.run),
       gasUrl: DEFAULT_GAS_URL,
@@ -881,7 +740,6 @@
       selectedCategory: 'すべて',
       selectedAuthor: '全員',
       isSyncing: false,
-      // モーダル用
       editingRecipeId: null,
       saveRating: 5,
       savePhotoDataUrl: '',
@@ -895,28 +753,11 @@
       memoTimer: null
     };
 
-    function refreshIcons() {
-      try {
-        if (typeof window !== 'undefined' && window.lucide && typeof window.lucide.createIcons === 'function') {
-          window.lucide.createIcons();
-        }
-      } catch (e) {
-        // CDN未ロード時でもアプリ動作を止めない
-      }
-    }
-
-    // ============================================================
-    // 初期化
-    // ============================================================
     function initApp() {
       state.gasUrl = safeStorageGet(STORAGE_KEYS.GAS_URL) || DEFAULT_GAS_URL;
       state.passcode = safeStorageGet(STORAGE_KEYS.PASSCODE) || '';
       state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || '';
-      try {
-        state.watchFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.WATCH_FOLDERS) || '[]');
-      } catch (e) {
-        state.watchFolders = [];
-      }
+      try { state.watchFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.WATCH_FOLDERS) || '[]'); } catch (e) { state.watchFolders = []; }
 
       const savedLocal = safeStorageGet(STORAGE_KEYS.LOCAL_RECIPES);
       if (savedLocal) {
@@ -934,21 +775,14 @@
       updateConnectionUI();
       renderAll();
 
-      // すでに合言葉が保存されている場合は起動時にドライブから自動取り込み＆読込
       if (canConnectDrive()) {
         syncFromDrive(true, true);
       }
     }
 
-    function safeStorageGet(key) {
-      try { return localStorage.getItem(key); } catch (e) { return null; }
-    }
-    function safeStorageSet(key, val) {
-      try { localStorage.setItem(key, val); } catch (e) {}
-    }
-    function safeStorageRemove(key) {
-      try { localStorage.removeItem(key); } catch (e) {}
-    }
+    function safeStorageGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+    function safeStorageSet(key, val) { try { localStorage.setItem(key, val); } catch (e) {} }
+    function safeStorageRemove(key) { try { localStorage.removeItem(key); } catch (e) {} }
 
     function persistLocalRecipes() {
       if (!state.isConnected) {
@@ -962,9 +796,6 @@
       return Boolean(state.gasUrl && state.gasUrl.startsWith('http'));
     }
 
-    // ============================================================
-    // GAS API 通信層（独立Webアプリ fetch & HtmlService 両対応）
-    // ============================================================
     async function callGasList(shouldSync) {
       if (state.isGasHosted) {
         return new Promise((resolve, reject) => {
@@ -974,7 +805,6 @@
             .apiGetRecipes(state.passcode, Boolean(shouldSync));
         });
       }
-
       const sep = state.gasUrl.includes('?') ? '&' : '?';
       const action = shouldSync ? 'sync' : 'list';
       const url = `${state.gasUrl}${sep}action=${action}&passcode=${encodeURIComponent(state.passcode)}&_t=${Date.now()}`;
@@ -985,7 +815,6 @@
 
     async function callGasPost(payload) {
       const fullPayload = { ...payload, passcode: state.passcode };
-
       if (state.isGasHosted) {
         return new Promise((resolve, reject) => {
           google.script.run
@@ -994,7 +823,6 @@
             .apiPostAction(fullPayload);
         });
       }
-
       const res = await fetch(state.gasUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -1034,7 +862,7 @@
 
         if (shouldRunAutoImport) {
           if (data.syncedCount > 0) {
-            showToast(`Geminiのドキュメントから ${data.syncedCount} 件のレシピを自動取り込みしました！`, 'success');
+            showToast(`Geminiのドキュメントから ${data.syncedCount} 件を自動取り込みしました！`, 'success');
           } else if (!isSilentOnZero) {
             showToast(`最新のレシピ ${state.recipes.length} 件を同期しました`, 'success');
           }
@@ -1051,30 +879,21 @@
     function setSyncSpinning(spinning) {
       ['header-sync-icon', 'sp-sync-icon'].forEach(id => {
         const el = document.getElementById(id);
-        if (el) el.classList.toggle('animate-spin', spinning);
+        if (el) el.classList.toggle('spinning', spinning);
       });
     }
 
-    // ============================================================
-    // タブ・フィルタ・描画
-    // ============================================================
     function switchTab(tab, favOnly) {
       state.activeTab = tab;
       if (tab === 'list' && typeof favOnly === 'boolean') {
         state.selectedCategory = favOnly ? 'お気に入り' : 'すべて';
       }
-
       document.getElementById('view-list').classList.toggle('hidden', tab !== 'list');
       document.getElementById('view-guide').classList.toggle('hidden', tab !== 'guide');
-
       switchTabHighlightOnly();
-
-      if (tab === 'list') {
-        renderAll();
-      } else {
-        refreshIcons();
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (tab === 'list') renderAll();
+      const scroller = document.getElementById('main-scroll');
+      if (scroller) scroller.scrollTop = 0;
     }
 
     function updateConnectionUI() {
@@ -1097,10 +916,9 @@
         if (state.folderUrl) {
           folderLink.href = state.folderUrl;
           folderLink.classList.remove('hidden');
-          folderLink.classList.add('inline-flex');
         }
       } else {
-        btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-stone-200/70 text-stone-600 hover:bg-stone-200 transition active:scale-95';
+        btn.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-stone-200/80 text-stone-700 hover:bg-stone-200 transition active:scale-95';
         dot.className = 'w-2 h-2 rounded-full bg-stone-400';
         label.textContent = 'ドライブ未連携';
         demoBanner.classList.remove('hidden');
@@ -1147,14 +965,9 @@
         if (state.selectedCategory === 'お気に入り' && !r.isFavorite) return false;
         if (state.selectedCategory !== 'すべて' && state.selectedCategory !== 'お気に入り' && r.category !== state.selectedCategory) return false;
         if (state.selectedAuthor !== '全員' && (r.author || '未設定') !== state.selectedAuthor) return false;
-
         if (state.searchQuery) {
           const haystack = [
-            r.title,
-            r.category,
-            r.memo,
-            r.source,
-            r.author,
+            r.title, r.category, r.memo, r.source, r.author,
             ...(r.tags || []),
             ...(r.ingredients || []).map(i => `${i.name} ${i.amount}`)
           ].join(' ').toLowerCase();
@@ -1169,7 +982,6 @@
       renderAuthorChips();
       renderRecipeGrid();
       switchTabHighlightOnly();
-      refreshIcons();
     }
 
     function switchTabHighlightOnly() {
@@ -1177,19 +989,19 @@
       const pcGuide = document.getElementById('pc-tab-guide');
       if (pcList && pcGuide) {
         pcList.className = state.activeTab === 'list'
-          ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-white text-orange-600 shadow-sm transition flex items-center gap-1.5'
-          : 'px-4 py-1.5 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 transition flex items-center gap-1.5';
+          ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-white text-orange-600 shadow-sm transition'
+          : 'px-4 py-1.5 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 transition';
         pcGuide.className = state.activeTab === 'guide'
-          ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-white text-orange-600 shadow-sm transition flex items-center gap-1.5'
-          : 'px-4 py-1.5 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 transition flex items-center gap-1.5';
+          ? 'px-4 py-1.5 rounded-xl text-sm font-bold bg-white text-orange-600 shadow-sm transition'
+          : 'px-4 py-1.5 rounded-xl text-sm font-semibold text-stone-600 hover:text-stone-900 transition';
       }
       const spList = document.getElementById('sp-nav-list');
       const spFav = document.getElementById('sp-nav-fav');
       if (spList && spFav) {
         const isFav = state.activeTab === 'list' && state.selectedCategory === 'お気に入り';
         const isAllList = state.activeTab === 'list' && !isFav;
-        spList.className = `flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 ${isAllList ? 'text-orange-600' : 'text-stone-400'}`;
-        spFav.className = `flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition active:scale-95 ${isFav ? 'text-rose-500' : 'text-stone-400'}`;
+        spList.className = `flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition ${isAllList ? 'text-orange-600' : 'text-stone-400'}`;
+        spFav.className = `flex flex-col items-center justify-center gap-1 text-[11px] font-bold active:bg-stone-100 transition ${isFav ? 'text-rose-500' : 'text-stone-400'}`;
       }
     }
 
@@ -1199,7 +1011,7 @@
         const active = state.selectedCategory === cat;
         const label = cat === 'お気に入り' ? '★ お気に入り' : cat;
         const cls = active
-          ? 'bg-orange-500 text-white shadow-sm shadow-orange-200 border-orange-500'
+          ? 'bg-orange-500 text-white shadow-sm border-orange-500'
           : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50';
         return `<button type="button" onclick="selectCategory('${cat}')" class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border transition active:scale-95 ${cls}">${label}</button>`;
       }).join('');
@@ -1209,20 +1021,16 @@
       const authors = Array.from(new Set(state.recipes.map(r => (r.author || '').trim()).filter(Boolean)));
       const wrap = document.getElementById('author-chips-wrap');
       const container = document.getElementById('author-chips');
-
       if (authors.length <= 1) {
         wrap.classList.add('hidden');
         state.selectedAuthor = '全員';
         return;
       }
-
       wrap.classList.remove('hidden');
       const items = ['全員', ...authors];
       container.innerHTML = items.map(a => {
         const active = state.selectedAuthor === a;
-        const cls = active
-          ? 'bg-emerald-600 text-white border-emerald-600'
-          : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50';
+        const cls = active ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-stone-600 border-stone-200';
         return `<button type="button" onclick="selectAuthor('${escapeJs(a)}')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${cls}">${escapeHtml(a)}</button>`;
       }).join('');
     }
@@ -1249,42 +1057,40 @@
           ? `<img src="${escapeHtml(r.photoUrl)}" alt="${escapeHtml(r.title)}" loading="lazy"
                data-fallback="${escapeHtml(fallbackUrl)}"
                onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')"
-               class="w-full h-full object-cover group-hover:scale-105 transition duration-300" />`
+               class="w-full h-full object-cover" />`
           : `<div class="w-full h-full bg-gradient-to-br ${grad} flex flex-col items-center justify-center">
-               <span class="text-4xl drop-shadow-sm">${escapeHtml(r.emoji || '🍽️')}</span>
+               <span class="text-4xl">${escapeHtml(r.emoji || '🍽️')}</span>
                <span class="text-[10px] font-bold text-stone-600/80 mt-1">写真未設定</span>
              </div>`;
 
         return `
-          <article onclick="openDetailModal('${escapeJs(r.id)}')" class="group cursor-pointer bg-white rounded-2xl md:rounded-3xl border border-stone-200/80 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col active:scale-[0.99]">
+          <article onclick="openDetailModal('${escapeJs(r.id)}')" class="cursor-pointer bg-white rounded-2xl md:rounded-3xl border border-stone-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col active:scale-[0.98]">
             <div class="relative aspect-[4/3] bg-stone-100 overflow-hidden">
               ${mediaHtml}
-              <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm shadow-sm flex items-center justify-center active:scale-90 transition">
-                <i data-lucide="heart" class="w-4 h-4 ${r.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-stone-400'}"></i>
+              <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-sm active:scale-90">
+                ${r.isFavorite ? '❤️' : '🤍'}
               </button>
               <div class="absolute bottom-2 left-2 flex items-center gap-1">
-                <span class="px-2 py-0.5 rounded-full bg-stone-900/65 backdrop-blur-sm text-white text-[10px] font-bold">${escapeHtml(r.cookTime || '15分')}</span>
+                <span class="px-2 py-0.5 rounded-full bg-stone-900/70 text-white text-[10px] font-bold">${escapeHtml(r.cookTime || '15分')}</span>
                 ${r.source ? `<span class="px-2 py-0.5 rounded-full bg-white/90 text-stone-700 text-[10px] font-bold">${escapeHtml(r.source)}</span>` : ''}
               </div>
             </div>
-            <div class="p-3 md:p-3.5 flex-1 flex flex-col justify-between gap-1.5">
+            <div class="p-3 flex-1 flex flex-col justify-between gap-1.5">
               <div>
                 <div class="flex items-center justify-between gap-1 mb-0.5">
                   <span class="text-[10px] font-bold text-orange-600">${escapeHtml(r.category || '主菜')}</span>
-                  ${r.author ? `<span class="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">${escapeHtml(r.author)}</span>` : ''}
+                  ${r.author ? `<span class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">${escapeHtml(r.author)}</span>` : ''}
                 </div>
                 <h3 class="text-xs md:text-sm font-bold text-stone-800 leading-snug line-clamp-2">${escapeHtml(r.title)}</h3>
               </div>
               <div>
-                <div class="text-xs text-amber-400 tracking-tight leading-none mb-1">${stars}</div>
+                <div class="text-xs text-amber-400 leading-none mb-1">${stars}</div>
                 <p class="text-[11px] text-stone-500 line-clamp-2 leading-relaxed">${escapeHtml(r.memo || '感想メモを追加できます')}</p>
               </div>
             </div>
           </article>
         `;
       }).join('');
-
-      refreshIcons();
     }
 
     function handleDriveImageError(imgEl, emoji, grad) {
@@ -1303,13 +1109,10 @@
       }
     }
 
-    // ============================================================
-    // 専用Gemコピー & クイックコピペ自動整形（API課金ゼロ）
-    // ============================================================
     async function copyGemPrompt() {
       try {
         await navigator.clipboard.writeText(GEM_PROMPT_TEXT);
-        showToast('専用Gemプロンプトをコピーしました！GeminiのGem設定に貼り付けてください', 'success');
+        showToast('専用Gemプロンプトをコピーしました！', 'success');
       } catch (e) {
         const ta = document.createElement('textarea');
         ta.value = GEM_PROMPT_TEXT;
@@ -1322,7 +1125,7 @@
     }
 
     function insertSamplePasteText() {
-      const sample = `# [レシピ帳] レンジで簡単！とろとろなすの香味ポン酢
+      document.getElementById('paste-textarea').value = `# [レシピ帳] レンジで簡単！とろとろなすの香味ポン酢
 
 - カテゴリ: 副菜
 - 調理時間: 10分
@@ -1348,9 +1151,7 @@
 1. なすはヘタを取って縦半分に切り、皮目に斜めの切り込みを入れて食べやすい大きさに切る。
 2. 耐熱ボウルになすを入れ、ごま油を絡めてふんわりラップをし、600Wの電子レンジで4分加熱する。
 3. 熱いうちにポン酢を回しかけ、ねぎと白いりごまを散らして完成！`;
-
-      document.getElementById('paste-textarea').value = sample;
-      showToast('サンプル文章を入れました。「自動整理して保存へ進む」を押してみてください', 'info');
+      showToast('サンプル文章を入れました！', 'info');
     }
 
     async function handlePastePhotoSelect(event) {
@@ -1359,7 +1160,7 @@
       try {
         state.pastePhotoDataUrl = await compressImageToDataUrl(file, 1200, 0.82);
         document.getElementById('paste-photo-status').classList.remove('hidden');
-        showToast('画像を添付しました（自動圧縮済み）', 'success');
+        showToast('画像を添付しました（自動圧縮済）', 'success');
       } catch (err) {
         showToast('画像の読み込みに失敗しました', 'error');
       }
@@ -1368,58 +1169,33 @@
     function parseAndOpenSaveModal() {
       const raw = document.getElementById('paste-textarea').value.trim();
       if (!raw) {
-        showToast('レシピ文章を貼り付けるか「サンプルを入れる」を押してください', 'info');
+        showToast('レシピ文章を貼り付けるか「サンプル入力」を押してください', 'info');
         return;
       }
       const parsed = parseRecipeTextLocally(raw);
-      if (state.pastePhotoDataUrl) {
-        parsed.photoDataUrl = state.pastePhotoDataUrl;
-      }
+      if (state.pastePhotoDataUrl) parsed.photoDataUrl = state.pastePhotoDataUrl;
       openSaveModal(parsed, true);
     }
 
     function parseRecipeTextLocally(rawText) {
       const lines = rawText.replace(/\r\n/g, '\n').split('\n').map(l => l.trim()).filter(Boolean);
       const result = {
-        title: '',
-        category: '',
-        cookTime: '15分',
-        servings: '2人分',
-        emoji: '',
-        rating: 5,
-        tags: [],
-        source: 'Gemini',
-        author: '',
-        memo: '',
-        ingredients: [],
-        steps: []
+        title: '', category: '', cookTime: '15分', servings: '2人分', emoji: '',
+        rating: 5, tags: [], source: 'Gemini', author: '', memo: '', ingredients: [], steps: []
       };
-
       let mode = 'meta';
 
       for (const line of lines) {
-        if (/^[-ー=＝_*＊]{3,}$/.test(line)) continue;
-        if (/^\|[\s:-]+\|/.test(line)) continue;
-
+        if (/^[-ー=＝_*＊]{3,}$/.test(line) || /^\|[\s:-]+\|/.test(line)) continue;
         const secClean = line.replace(/^[#＃\s・●■◆【\[]+/, '').replace(/[】\]：:\s]+$/, '');
-        if (/^(材料|食材|用意するもの)/.test(secClean) && line.length <= 24) {
-          mode = 'ingredients';
-          continue;
-        }
-        if (/^(作り方|手順|調理手順|つくり方)/.test(secClean) && line.length <= 24) {
-          mode = 'steps';
-          continue;
-        }
-        if (/^(メモ|ポイント|コツ|感想)/.test(secClean) && line.length <= 24) {
-          mode = 'memo';
-          continue;
-        }
+        if (/^(材料|食材|用意するもの)/.test(secClean) && line.length <= 24) { mode = 'ingredients'; continue; }
+        if (/^(作り方|手順|調理手順|つくり方)/.test(secClean) && line.length <= 24) { mode = 'steps'; continue; }
+        if (/^(メモ|ポイント|コツ|感想)/.test(secClean) && line.length <= 24) { mode = 'memo'; continue; }
 
         if (!result.title && (/^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(line) || /^#\s+/.test(line))) {
           result.title = line.replace(/^#+\s*/, '').replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
           continue;
         }
-
         const meta = line.match(/^(?:[-・*•]\s*)?(カテゴリ|カテゴリー|調理時間|時間|人数|絵文字|評価|星|タグ|出典|ソース|登録者|作成者|メモ|感想|ポイント)\s*[:：]\s*(.+)$/);
         if (meta) {
           const k = meta[1], v = meta[2].trim();
@@ -1434,7 +1210,6 @@
           else if (k === 'メモ' || k === '感想' || k === 'ポイント') result.memo = result.memo ? `${result.memo}\n${v}` : v;
           continue;
         }
-
         if (line.startsWith('|') && line.endsWith('|')) {
           const cols = line.slice(1, -1).split('|').map(c => c.trim());
           if (cols.length >= 2 && cols[0] && !/^(材料|食材)$/.test(cols[0])) {
@@ -1442,12 +1217,10 @@
           }
           continue;
         }
-
         if (!result.title && mode === 'meta') {
           result.title = line.replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
           continue;
         }
-
         if (mode === 'ingredients') {
           const c = line.replace(/^[-・*•●○]\s*/, '');
           const m1 = c.match(/^(.+?)\s*[:：…・]\s*(.+)$/);
@@ -1464,12 +1237,8 @@
       }
 
       if (!result.title) result.title = '無題のレシピ';
-      if (!['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'].includes(result.category)) {
-        result.category = guessCategoryLocal(result.title);
-      }
-      if (!result.emoji) {
-        result.emoji = guessEmojiLocal(result.category);
-      }
+      if (!['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'].includes(result.category)) result.category = guessCategoryLocal(result.title);
+      if (!result.emoji) result.emoji = guessEmojiLocal(result.category);
       return result;
     }
 
@@ -1485,9 +1254,6 @@
       return ({ '主菜': '🍳', '副菜': '🥗', '汁物': '🍲', 'ご飯・麺': '🍜', 'スイーツ': '🍮' })[cat] || '🍽️';
     }
 
-    // ============================================================
-    // モーダル1：保存・編集モーダル
-    // ============================================================
     function openSaveModal(recipeData, isNewDraft) {
       const isEditExisting = Boolean(recipeData && recipeData.id && !isNewDraft);
       state.editingRecipeId = isEditExisting ? recipeData.id : null;
@@ -1515,21 +1281,16 @@
       updateSavePhotoPreview();
 
       document.getElementById('save-details-accordion').open = !recipeData;
-
       openModal('save-modal');
     }
 
     function renderSaveStars() {
-      const wrap = document.getElementById('save-stars');
-      wrap.innerHTML = [1, 2, 3, 4, 5].map(n => `
-        <button type="button" onclick="setSaveRating(${n})" class="text-3xl leading-none transition active:scale-90 ${n <= state.saveRating ? 'text-amber-400' : 'text-stone-200'}">★</button>
+      document.getElementById('save-stars').innerHTML = [1, 2, 3, 4, 5].map(n => `
+        <button type="button" onclick="setSaveRating(${n})" class="text-3xl leading-none active:scale-90 ${n <= state.saveRating ? 'text-amber-400' : 'text-stone-200'}">★</button>
       `).join('') + `<span class="text-xs font-bold text-stone-500 ml-2">${state.saveRating}.0</span>`;
     }
 
-    function setSaveRating(n) {
-      state.saveRating = n;
-      renderSaveStars();
-    }
+    function setSaveRating(n) { state.saveRating = n; renderSaveStars(); }
 
     async function handleSavePhotoSelect(event) {
       const file = event.target.files && event.target.files[0];
@@ -1538,7 +1299,7 @@
         state.savePhotoDataUrl = await compressImageToDataUrl(file, 1200, 0.82);
         state.saveKeepExistingPhoto = false;
         updateSavePhotoPreview();
-        showToast('写真を読み込みました（自動圧縮済み）', 'success');
+        showToast('写真を読み込みました（自動圧縮済）', 'success');
       } catch (err) {
         showToast('画像の読み込みに失敗しました', 'error');
       }
@@ -1555,21 +1316,13 @@
       const wrap = document.getElementById('save-photo-preview-wrap');
       const img = document.getElementById('save-photo-preview');
       const src = state.savePhotoDataUrl || (state.saveKeepExistingPhoto ? state.saveExistingPhotoUrl : '');
-      if (src) {
-        img.src = src;
-        wrap.classList.remove('hidden');
-      } else {
-        img.src = '';
-        wrap.classList.add('hidden');
-      }
+      if (src) { img.src = src; wrap.classList.remove('hidden'); }
+      else { img.src = ''; wrap.classList.add('hidden'); }
     }
 
     async function submitSaveModal() {
       const title = document.getElementById('save-title').value.trim();
-      if (!title) {
-        showToast('料理名を入力してください', 'error');
-        return;
-      }
+      if (!title) { showToast('料理名を入力してください', 'error'); return; }
 
       const category = document.getElementById('save-category').value;
       const tags = document.getElementById('save-tags').value.split(/[、,，]+/).map(s => s.trim()).filter(Boolean);
@@ -1579,8 +1332,7 @@
           const m = line.match(/^(.+?)\s*[:：]\s*(.+)$/);
           return m ? { name: m[1].trim(), amount: m[2].trim() } : { name: line, amount: '適量' };
         });
-      const steps = document.getElementById('save-steps').value
-        .split('\n').map(l => l.trim()).filter(Boolean);
+      const steps = document.getElementById('save-steps').value.split('\n').map(l => l.trim()).filter(Boolean);
 
       const now = new Date();
       const today = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
@@ -1588,14 +1340,11 @@
 
       const payloadRecipe = {
         id: existing ? existing.id : ('r-' + Date.now()),
-        title,
-        category,
+        title, category,
         cookTime: document.getElementById('save-cookTime').value.trim() || '15分',
         servings: document.getElementById('save-servings').value.trim() || '2人分',
         emoji: (existing && existing.emoji) || guessEmojiLocal(category),
-        tags,
-        ingredients,
-        steps,
+        tags, ingredients, steps,
         rating: state.saveRating,
         isFavorite: existing ? existing.isFavorite : false,
         memo: document.getElementById('save-memo').value.trim(),
@@ -1606,11 +1355,8 @@
         photoFileId: state.saveKeepExistingPhoto ? state.saveExistingPhotoFileId : ''
       };
 
-      if (state.savePhotoDataUrl) {
-        payloadRecipe.photoDataUrl = state.savePhotoDataUrl;
-      } else if (existing && existing.photoFileId && !state.saveKeepExistingPhoto) {
-        payloadRecipe.removePhoto = true;
-      }
+      if (state.savePhotoDataUrl) payloadRecipe.photoDataUrl = state.savePhotoDataUrl;
+      else if (existing && existing.photoFileId && !state.saveKeepExistingPhoto) payloadRecipe.removePhoto = true;
 
       const btn = document.getElementById('save-submit-btn');
       btn.disabled = true;
@@ -1618,20 +1364,16 @@
 
       try {
         if (state.isConnected) {
-          const action = existing ? 'update' : 'save';
-          const res = await callGasPost({ action, recipe: payloadRecipe });
+          const res = await callGasPost({ action: existing ? 'update' : 'save', recipe: payloadRecipe });
           if (res.status !== 'ok') throw new Error(res.message || '保存に失敗しました');
           upsertLocalRecipeList(res.recipe);
-          showToast(existing ? 'レシピを更新しました（Googleドライブ保存済）' : 'レシピをGoogleドライブに保存しました！', 'success');
+          showToast(existing ? 'レシピを更新しました' : 'Googleドライブに保存しました！', 'success');
         } else {
           const localRec = { ...payloadRecipe };
-          if (localRec.photoDataUrl) {
-            localRec.photoUrl = localRec.photoDataUrl;
-            delete localRec.photoDataUrl;
-          }
+          if (localRec.photoDataUrl) { localRec.photoUrl = localRec.photoDataUrl; delete localRec.photoDataUrl; }
           upsertLocalRecipeList(localRec);
           persistLocalRecipes();
-          showToast(existing ? 'レシピを更新しました' : 'レシピを保存しました（端末内保存）', 'success');
+          showToast(existing ? 'レシピを更新しました' : '保存しました（端末内保存）', 'success');
         }
 
         document.getElementById('paste-textarea').value = '';
@@ -1639,43 +1381,31 @@
         document.getElementById('paste-photo-status').classList.add('hidden');
 
         closeModal('save-modal');
-        if (state.detailRecipeId && existing && existing.id === state.detailRecipeId) {
-          openDetailModal(existing.id);
-        } else {
-          switchTab('list');
-        }
+        if (state.detailRecipeId && existing && existing.id === state.detailRecipeId) openDetailModal(existing.id);
+        else switchTab('list', false);
       } catch (err) {
         showToast(err.message || '保存中にエラーが発生しました', 'error');
       } finally {
         btn.disabled = false;
-        btn.innerHTML = '<i data-lucide="check" class="w-4 h-4"></i>レシピ帳に保存する';
-        refreshIcons();
+        btn.textContent = '✓ レシピ帳に保存する';
       }
     }
 
     function upsertLocalRecipeList(recipe) {
       const idx = state.recipes.findIndex(r => r.id === recipe.id);
-      if (idx !== -1) {
-        state.recipes[idx] = recipe;
-      } else {
-        state.recipes.unshift(recipe);
-      }
+      if (idx !== -1) state.recipes[idx] = recipe;
+      else state.recipes.unshift(recipe);
       renderAll();
     }
 
-    // ============================================================
-    // モーダル2：レシピ詳細＆調理モード
-    // ============================================================
     function openDetailModal(id) {
       const r = state.recipes.find(item => item.id === id);
       if (!r) return;
-
       if (state.detailRecipeId !== id) {
         state.detailRecipeId = id;
         state.checkedIngredients = new Set();
         state.checkedSteps = new Set();
       }
-
       renderDetailContent(r);
       openModal('detail-modal');
       document.getElementById('detail-scroll').scrollTop = 0;
@@ -1687,15 +1417,10 @@
       const fallbackUrl = r.photoFileId ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(r.photoFileId)}&sz=w1000` : '';
 
       if (r.photoUrl) {
-        hero.innerHTML = `<img src="${escapeHtml(r.photoUrl)}" alt="${escapeHtml(r.title)}"
-          data-fallback="${escapeHtml(fallbackUrl)}"
-          onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')"
-          class="w-full h-full object-cover" />`;
+        hero.innerHTML = `<img src="${escapeHtml(r.photoUrl)}" alt="${escapeHtml(r.title)}" data-fallback="${escapeHtml(fallbackUrl)}" onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')" class="w-full h-full object-cover" />`;
         document.getElementById('detail-no-photo-cta').classList.add('hidden');
       } else {
-        hero.innerHTML = `<div class="w-full h-full bg-gradient-to-br ${grad} flex flex-col items-center justify-center">
-          <span class="text-6xl">${escapeHtml(r.emoji || '🍽️')}</span>
-        </div>`;
+        hero.innerHTML = `<div class="w-full h-full bg-gradient-to-br ${grad} flex flex-col items-center justify-center"><span class="text-6xl">${escapeHtml(r.emoji || '🍽️')}</span></div>`;
         document.getElementById('detail-no-photo-cta').classList.remove('hidden');
       }
 
@@ -1705,23 +1430,18 @@
       document.getElementById('detail-source').textContent = r.source || 'Gemini';
 
       const authorEl = document.getElementById('detail-author');
-      if (r.author) {
-        authorEl.textContent = `登録: ${r.author}`;
-        authorEl.classList.remove('hidden');
-      } else {
-        authorEl.classList.add('hidden');
-      }
+      if (r.author) { authorEl.textContent = `登録: ${r.author}`; authorEl.classList.remove('hidden'); }
+      else { authorEl.classList.add('hidden'); }
 
       document.getElementById('detail-title').textContent = r.title;
       document.getElementById('detail-savedAt').textContent = r.savedAt ? `保存日: ${r.savedAt}` : '';
       document.getElementById('detail-memo').value = r.memo || '';
       document.getElementById('detail-memo-status').textContent = '';
 
-      const favBtn = document.getElementById('detail-fav-btn');
-      favBtn.innerHTML = `<i data-lucide="heart" class="w-5 h-5 ${r.isFavorite ? 'fill-rose-500 text-rose-500' : 'text-stone-500'}"></i>`;
+      document.getElementById('detail-fav-btn').textContent = r.isFavorite ? '❤️' : '🤍';
 
       document.getElementById('detail-stars').innerHTML = [1, 2, 3, 4, 5].map(n => `
-        <button type="button" onclick="updateDetailRating(${n})" class="text-xl leading-none active:scale-90 transition ${n <= (r.rating || 5) ? 'text-amber-400' : 'text-stone-200'}">★</button>
+        <button type="button" onclick="updateDetailRating(${n})" class="text-xl leading-none active:scale-90 ${n <= (r.rating || 5) ? 'text-amber-400' : 'text-stone-200'}">★</button>
       `).join('');
 
       document.getElementById('detail-tags').innerHTML = (r.tags || []).map(t =>
@@ -1729,23 +1449,15 @@
       ).join('');
 
       const docLink = document.getElementById('detail-doc-link');
-      if (r.sourceDocUrl) {
-        docLink.href = r.sourceDocUrl;
-        docLink.classList.remove('hidden');
-        docLink.classList.add('inline-flex');
-      } else {
-        docLink.classList.add('hidden');
-        docLink.classList.remove('inline-flex');
-      }
+      if (r.sourceDocUrl) { docLink.href = r.sourceDocUrl; docLink.classList.remove('hidden'); }
+      else { docLink.classList.add('hidden'); }
 
       renderCookingLists(r);
-      refreshIcons();
     }
 
     function renderCookingLists(r) {
       const ings = r.ingredients || [];
       const steps = r.steps || [];
-
       document.getElementById('detail-ing-progress').textContent = ings.length ? `(${state.checkedIngredients.size}/${ings.length})` : '';
       document.getElementById('detail-step-progress').textContent = steps.length ? `(${state.checkedSteps.size}/${steps.length})` : '';
 
@@ -1753,16 +1465,13 @@
         ? ings.map((ing, i) => {
             const done = state.checkedIngredients.has(i);
             return `
-              <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-4 py-3 flex items-center justify-between gap-3 select-none active:bg-stone-100 transition ${done ? 'bg-stone-100/70' : ''}">
+              <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-4 py-3 flex items-center justify-between gap-3 select-none active:bg-stone-100 ${done ? 'bg-stone-100' : ''}">
                 <div class="flex items-center gap-2.5 min-w-0">
-                  <span class="w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white'}">
-                    ${done ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
-                  </span>
+                  <span class="w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold shrink-0 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white'}">${done ? '✓' : ''}</span>
                   <span class="text-sm font-medium ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${escapeHtml(ing.name)}</span>
                 </div>
                 <span class="text-xs font-bold shrink-0 ${done ? 'line-through text-stone-400' : 'text-stone-600'}">${escapeHtml(ing.amount || '')}</span>
-              </li>
-            `;
+              </li>`;
           }).join('')
         : '<li class="px-4 py-3 text-xs text-stone-400">材料が未登録です</li>';
 
@@ -1770,17 +1479,12 @@
         ? steps.map((step, i) => {
             const done = state.checkedSteps.has(i);
             return `
-              <li onclick="toggleStepCheck(${i})" class="cursor-pointer flex items-start gap-3 p-3.5 rounded-2xl border transition select-none active:scale-[0.99] ${done ? 'bg-emerald-50/50 border-emerald-200/80' : 'bg-white border-stone-200/80'}">
-                <span class="w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 transition ${done ? 'bg-emerald-500 text-white' : 'bg-orange-100 text-orange-700'}">
-                  ${done ? '<i data-lucide="check" class="w-4 h-4"></i>' : (i + 1)}
-                </span>
+              <li onclick="toggleStepCheck(${i})" class="cursor-pointer flex items-start gap-3 p-3.5 rounded-2xl border select-none active:scale-[0.99] ${done ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-stone-200'}">
+                <span class="w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${done ? 'bg-emerald-500 text-white' : 'bg-orange-100 text-orange-700'}">${done ? '✓' : (i + 1)}</span>
                 <p class="text-sm leading-relaxed ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(step)}</p>
-              </li>
-            `;
+              </li>`;
           }).join('')
         : '<li class="text-xs text-stone-400">手順が未登録です</li>';
-
-      refreshIcons();
     }
 
     function toggleIngredientCheck(idx) {
@@ -1810,21 +1514,15 @@
       r.isFavorite = !r.isFavorite;
       renderAll();
       if (state.detailRecipeId === id) renderDetailContent(r);
-
       if (state.isConnected) {
-        try {
-          await callGasPost({ action: 'update', recipe: { id: r.id, isFavorite: r.isFavorite } });
-        } catch (err) {
-          showToast('お気に入り更新の同期に失敗しました', 'error');
-        }
+        try { await callGasPost({ action: 'update', recipe: { id: r.id, isFavorite: r.isFavorite } }); }
+        catch (err) { showToast('お気に入り更新の同期に失敗しました', 'error'); }
       } else {
         persistLocalRecipes();
       }
     }
 
-    function toggleDetailFavorite() {
-      if (state.detailRecipeId) toggleFavorite(state.detailRecipeId);
-    }
+    function toggleDetailFavorite() { if (state.detailRecipeId) toggleFavorite(state.detailRecipeId); }
 
     async function updateDetailRating(rating) {
       const r = state.recipes.find(item => item.id === state.detailRecipeId);
@@ -1832,14 +1530,9 @@
       r.rating = rating;
       renderDetailContent(r);
       renderRecipeGrid();
-
       if (state.isConnected) {
-        try {
-          await callGasPost({ action: 'update', recipe: { id: r.id, rating } });
-          showToast(`評価を ★${rating} に更新しました`, 'success');
-        } catch (err) {
-          showToast('評価の保存に失敗しました', 'error');
-        }
+        try { await callGasPost({ action: 'update', recipe: { id: r.id, rating } }); showToast(`評価を ★${rating} に更新しました`, 'success'); }
+        catch (err) { showToast('評価の保存に失敗しました', 'error'); }
       } else {
         persistLocalRecipes();
       }
@@ -1850,17 +1543,14 @@
       if (!r) return;
       r.memo = val;
       document.getElementById('detail-memo-status').textContent = '保存中...';
-
       clearTimeout(state.memoTimer);
       state.memoTimer = setTimeout(async () => {
         if (state.isConnected) {
           try {
             await callGasPost({ action: 'update', recipe: { id: r.id, memo: val } });
-            document.getElementById('detail-memo-status').textContent = 'ドライブに保存済 ✓';
+            document.getElementById('detail-memo-status').textContent = 'ドライブ保存済 ✓';
             renderRecipeGrid();
-          } catch (err) {
-            document.getElementById('detail-memo-status').textContent = '保存失敗';
-          }
+          } catch (err) { document.getElementById('detail-memo-status').textContent = '保存失敗'; }
         } else {
           persistLocalRecipes();
           document.getElementById('detail-memo-status').textContent = '保存済 ✓';
@@ -1899,8 +1589,7 @@
 
     function openEditFromDetail() {
       const r = state.recipes.find(item => item.id === state.detailRecipeId);
-      if (!r) return;
-      openSaveModal(r, false);
+      if (r) openSaveModal(r, false);
     }
 
     function requestDeleteRecipe() {
@@ -1918,7 +1607,6 @@
       const btn = document.getElementById('confirm-delete-btn');
       btn.disabled = true;
       btn.textContent = '削除中...';
-
       try {
         if (state.isConnected) {
           const res = await callGasPost({ action: 'delete', id });
@@ -1927,7 +1615,6 @@
         state.recipes = state.recipes.filter(r => r.id !== id);
         persistLocalRecipes();
         state.detailRecipeId = null;
-
         closeModal('confirm-modal');
         closeModal('detail-modal');
         renderAll();
@@ -1940,9 +1627,6 @@
       }
     }
 
-    // ============================================================
-    // モーダル3：設定モーダル
-    // ============================================================
     function openSettingsModal() {
       document.getElementById('settings-gas-url').value = state.gasUrl || DEFAULT_GAS_URL;
       document.getElementById('settings-passcode').value = state.passcode;
@@ -1952,21 +1636,14 @@
       const listEl = document.getElementById('settings-folder-list');
       if (state.isConnected && state.folderUrl) {
         linksBox.classList.remove('hidden');
-        let html = `<a href="${escapeHtml(state.folderUrl)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between p-2 rounded-xl bg-white border border-stone-200 hover:border-emerald-300 text-emerald-700 font-bold">
-          <span>📁 おいしかったレシピ帳_データ（保存先）</span>
-          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-        </a>`;
+        let html = `<a href="${escapeHtml(state.folderUrl)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-emerald-700 font-bold">📁 おいしかったレシピ帳_データ（保存先） ↗</a>`;
         (state.watchFolders || []).forEach(f => {
-          html += `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between p-2 rounded-xl bg-white border border-stone-200 hover:border-orange-300 text-stone-700 font-semibold">
-            <span>📥 ${escapeHtml(f.name)}（自動取り込み監視中）</span>
-            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-          </a>`;
+          html += `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-stone-700 font-semibold">📥 ${escapeHtml(f.name)}（取り込み監視中） ↗</a>`;
         });
         listEl.innerHTML = html;
       } else {
         linksBox.classList.add('hidden');
       }
-
       openModal('settings-modal');
     }
 
@@ -1975,7 +1652,7 @@
       const passcode = document.getElementById('settings-passcode').value.trim();
 
       if (!state.isGasHosted && (!url || !url.startsWith('https://script.google.com/'))) {
-        showToast('GASのウェブアプリURL（https://script.google.com/...）を入力してください', 'error');
+        showToast('GASのウェブアプリURLを入力してください', 'error');
         return;
       }
       if (!passcode) {
@@ -1991,16 +1668,12 @@
       const btn = document.getElementById('settings-connect-btn');
       btn.disabled = true;
       btn.textContent = '接続・同期中...';
-
       try {
         await syncFromDrive(true, false);
-        if (state.isConnected) {
-          closeModal('settings-modal');
-        }
+        if (state.isConnected) closeModal('settings-modal');
       } finally {
         btn.disabled = false;
-        btn.innerHTML = '<i data-lucide="link" class="w-4 h-4"></i>保存してドライブと同期する';
-        refreshIcons();
+        btn.textContent = '🔗 保存してドライブと同期する';
       }
     }
 
@@ -2022,10 +1695,7 @@
     }
 
     function resetDemoData() {
-      if (state.isConnected) {
-        showToast('ドライブ連携中はリセットできません（解除後に実行してください）', 'info');
-        return;
-      }
+      if (state.isConnected) { showToast('ドライブ連携中はリセットできません', 'info'); return; }
       state.recipes = [...INITIAL_DEMO_RECIPES];
       persistLocalRecipes();
       renderAll();
@@ -2033,9 +1703,6 @@
       showToast('初期サンプル3件に戻しました', 'success');
     }
 
-    // ============================================================
-    // 画像自動リサイズ＆JPEG圧縮（スマホ高画質写真対策）
-    // ============================================================
     function compressImageToDataUrl(file, maxEdge, quality) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -2044,20 +1711,13 @@
           const img = new Image();
           img.onerror = reject;
           img.onload = () => {
-            let w = img.width;
-            let h = img.height;
+            let w = img.width, h = img.height;
             if (w > maxEdge || h > maxEdge) {
-              if (w >= h) {
-                h = Math.round(h * (maxEdge / w));
-                w = maxEdge;
-              } else {
-                w = Math.round(w * (maxEdge / h));
-                h = maxEdge;
-              }
+              if (w >= h) { h = Math.round(h * (maxEdge / w)); w = maxEdge; }
+              else { w = Math.round(w * (maxEdge / h)); h = maxEdge; }
             }
             const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
+            canvas.width = w; canvas.height = h;
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, w, h);
@@ -2070,56 +1730,29 @@
       });
     }
 
-    // ============================================================
-    // 共通モーダル・トースト・エスケープ
-    // ============================================================
-    function openModal(id) {
-      document.getElementById(id).classList.remove('hidden');
-      document.body.style.overflow = 'hidden';
-      refreshIcons();
-    }
-
-    function closeModal(id) {
-      document.getElementById(id).classList.add('hidden');
-      const anyOpen = ['save-modal', 'detail-modal', 'settings-modal', 'confirm-modal']
-        .some(mid => !document.getElementById(mid).classList.contains('hidden'));
-      if (!anyOpen) document.body.style.overflow = '';
-    }
-
-    function backdropClose(e, id) {
-      if (e.target.id === id) closeModal(id);
-    }
+    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function backdropClose(e, id) { if (e.target.id === id) closeModal(id); }
 
     function showToast(message, type) {
       const container = document.getElementById('toast-container');
-      const color = type === 'error'
-        ? 'bg-red-600 text-white'
-        : (type === 'success' ? 'bg-emerald-700 text-white' : 'bg-stone-800 text-white');
+      const color = type === 'error' ? 'bg-red-600 text-white' : (type === 'success' ? 'bg-emerald-700 text-white' : 'bg-stone-800 text-white');
       const el = document.createElement('div');
-      el.className = `toast-in px-4 py-2.5 rounded-2xl shadow-lg text-xs font-bold max-w-[90vw] sm:max-w-md text-center ${color}`;
+      el.className = `px-4 py-2.5 rounded-2xl shadow-lg text-xs font-bold max-w-[90vw] sm:max-w-md text-center ${color}`;
       el.textContent = message;
       container.innerHTML = '';
       container.appendChild(el);
-      setTimeout(() => {
-        if (el.parentElement) el.remove();
-      }, 3200);
+      setTimeout(() => { if (el.parentElement) el.remove(); }, 3200);
     }
 
     function escapeHtml(str) {
-      return String(str || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+      return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
-
     function escapeJs(str) {
       return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     }
 
     document.addEventListener('DOMContentLoaded', initApp);
-    window.addEventListener('load', refreshIcons);
   </script>
 </body>
 </html>
