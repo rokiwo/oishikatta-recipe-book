@@ -560,7 +560,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.5（シンプル表示・レシピ集対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v2.6（フォルダ画像自動合体対応）</p>
       </div>
     </div>
   </div>
@@ -645,8 +645,8 @@
 
 ## 会話の進め方
 - 普段の相談中は親しみやすく簡潔に日本語で応答する。
-- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する。
-- Googleドライブ内の「レシピ集」フォルダに登録（エクスポート／保存）する。
+- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力し、あわせて完成イメージの料理画像も1枚生成する。
+- Googleドライブ内の「レシピ集」フォルダに登録（エクスポート／保存）する（画像も「レシピ集」フォルダへ保存しておくと自動でレシピに紐付きます）。
 
 ## 【登録用フォーマット】（厳守）
 ※1行目は必ず # [レシピ帳] 料理名 で始めること。
@@ -939,8 +939,14 @@
         }
 
         if (shouldRunAutoImport) {
-          if (data.syncedCount > 0) {
-            showToast(`Geminiのドキュメントから ${data.syncedCount} 件を自動取り込みしました！`, 'success');
+          const newDocs = data.syncedCount || 0;
+          const newPhotos = data.linkedPhotosCount || 0;
+          if (newDocs > 0 && newPhotos > 0) {
+            showToast(`レシピ ${newDocs} 件と料理写真 ${newPhotos} 枚を自動登録しました！`, 'success');
+          } else if (newDocs > 0) {
+            showToast(`「レシピ集」から ${newDocs} 件のレシピを自動取り込みしました！`, 'success');
+          } else if (newPhotos > 0) {
+            showToast(`「レシピ集」の画像 ${newPhotos} 枚をレシピへ自動紐付けしました！`, 'success');
           } else if (!isSilentOnZero) {
             showToast(`最新のレシピ ${state.recipes.length} 件を同期しました`, 'success');
           }

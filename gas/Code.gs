@@ -348,7 +348,7 @@ function getResolvedWatchFolders_() {
 
 function buildListResponse_(syncResult) {
   const dataFolder = getOrCreateDataFolder_();
-  const forceRebuild = Boolean(syncResult && syncResult.syncedCount > 0);
+  const forceRebuild = Boolean(syncResult && (syncResult.syncedCount > 0 || syncResult.linkedPhotosCount > 0));
   const recipes = loadAllRecipes_(dataFolder, forceRebuild);
   const resolved = getResolvedWatchFolders_();
 
@@ -370,6 +370,7 @@ function buildListResponse_(syncResult) {
       return { id: r.folderId, label: r.label, name: r.name, url: r.url };
     }),
     syncedCount: (syncResult && syncResult.syncedCount) || 0,
+    linkedPhotosCount: (syncResult && syncResult.linkedPhotosCount) || 0,
     syncErrors: (syncResult && syncResult.errors) || [],
     recipes: recipes
   };
@@ -667,9 +668,13 @@ function saveImportLedger_(dataFolder, ledger) {
 function syncFromDriveDocs_() {
   const dataFolder = getOrCreateDataFolder_();
   const ledger = loadImportLedger_(dataFolder);
+  if (!ledger._linkedImages || typeof ledger._linkedImages !== 'object') {
+    ledger._linkedImages = {};
+  }
   const resolvedFolders = getResolvedWatchFolders_();
 
   let syncedCount = 0;
+  let linkedPhotosCount = 0;
   const errors = [];
   let ledgerDirty = false;
   const seenDocIds = {};
@@ -682,8 +687,8 @@ function syncFromDriveDocs_() {
       return;
     }
 
-    // 同じフォルダ内の画像ファイルを収集（料理写真自動紐付け用）
-    const folderImages = collectImagesInFolder_(entry.folder);
+    // 同じフォルダ内の画像ファイルを収集（すでに別レシピへ紐付け済みの画像は除外）
+    const folderImages = collectImagesInFolder_(entry.folder, ledger._linkedImages);
 
     const files = entry.folder.getFiles();
     while (files.hasNext()) {
@@ -702,30 +707,39 @@ function syncFromDriveDocs_() {
       const lastUpdated = file.getLastUpdated().getTime();
       const record = ledger[docId];
 
-      // すでに同じ更新日時で取り込み済みならスキップ
+      // すでに同じ更新日時で取り込み済みならスキップ（あとから置かれた画像は下のフェーズで自動紐付け）
       if (record && record.lastUpdated === lastUpdated) {
         continue;
       }
 
       try {
-        const importedIds = isGoogleDoc
-          ? importSingleGoogleDoc_(file, dataFolder, record, '', folderImages)
-          : importSingleTextFile_(file, dataFolder, record, '', folderImages);
+        const importRes = isGoogleDoc
+          ? importSingleGoogleDoc_(file, dataFolder, record, '', folderImages, ledger._linkedImages)
+          : importSingleTextFile_(file, dataFolder, record, '', folderImages, ledger._linkedImages);
 
-        if (importedIds.length > 0) {
+        if (importRes.savedIds.length > 0) {
           ledger[docId] = {
             lastUpdated: lastUpdated,
+            createdMs: file.getDateCreated().getTime(),
             title: name,
-            recipeIds: importedIds,
+            recipeIds: importRes.savedIds,
             importedAt: new Date().toISOString()
           };
           ledgerDirty = true;
-          syncedCount += importedIds.length;
+          syncedCount += importRes.savedIds.length;
+          linkedPhotosCount += importRes.linkedPhotos;
         }
       } catch (err) {
         errors.push('[' + entry.label + '] ' + name + ': ' + err.message);
         Logger.log('取り込みエラー (' + name + '): ' + err.message);
       }
+    }
+
+    // フェーズ2: あとから同じフォルダに入れられた画像ファイルを、写真未設定のレシピへ自動紐付け
+    const extraLinked = attachLooseFolderImages_(dataFolder, folderImages, ledger);
+    if (extraLinked > 0) {
+      linkedPhotosCount += extraLinked;
+      ledgerDirty = true;
     }
   });
 
@@ -734,13 +748,138 @@ function syncFromDriveDocs_() {
     rebuildIndexCache_(dataFolder);
   }
 
-  return { syncedCount: syncedCount, errors: errors };
+  return { syncedCount: syncedCount, linkedPhotosCount: linkedPhotosCount, errors: errors };
+}
+
+/**
+ * あとからフォルダへ入れられた未紐付け画像を、写真未設定の既存レシピへ自動紐付け
+ */
+function attachLooseFolderImages_(dataFolder, folderImages, ledger) {
+  const unusedImages = (folderImages || []).filter(function (img) {
+    return !img.used && !ledger._linkedImages[img.id];
+  });
+  if (unusedImages.length === 0) return 0;
+
+  const allRecipes = loadAllRecipes_(dataFolder, false);
+  const photoMissing = allRecipes.filter(function (r) {
+    return r && r.id && !r.photoUrl && !r.photoFileId;
+  });
+  if (photoMissing.length === 0) return 0;
+
+  let linked = 0;
+
+  photoMissing.forEach(function (recipe) {
+    const recLedger = recipe.sourceDocId ? ledger[recipe.sourceDocId] : null;
+    const refCreatedMs = (recLedger && recLedger.createdMs) ? recLedger.createdMs : Date.now();
+    const allowSingleFallback = (photoMissing.length === 1 && unusedImages.filter(function (i) { return !i.used; }).length === 1);
+
+    const matched = findMatchingFolderImage_(unusedImages, recipe.title, (recLedger && recLedger.title) || recipe.title, refCreatedMs, allowSingleFallback);
+    if (!matched) return;
+
+    try {
+      const blob = matched.getBlob();
+      const mime = blob.getContentType() || 'image/jpeg';
+      const ext = mime.indexOf('png') !== -1 ? 'png' : 'jpg';
+      const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipe.id + '_' + Date.now() + '.' + ext);
+      recipe.photoUrl = imgResult.photoUrl;
+      recipe.photoFileId = imgResult.photoFileId;
+
+      const file = findFileInFolder_(dataFolder, recipe.id + '.json');
+      if (file) {
+        file.setContent(JSON.stringify(recipe, null, 2));
+      }
+      ledger._linkedImages[matched.getId()] = recipe.id;
+      linked++;
+    } catch (err) {
+      Logger.log('後入れ画像紐付けエラー (' + matched.getName() + '): ' + err.message);
+    }
+  });
+
+  return linked;
+}
+
+/**
+ * 指定フォルダ内の画像ファイル一覧を収集
+ */
+function collectImagesInFolder_(folder, linkedMap) {
+  const imgs = [];
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.isTrashed()) continue;
+    const mime = f.getMimeType() || '';
+    const id = f.getId();
+    if (linkedMap && linkedMap[id]) continue;
+    if (mime.indexOf('image/') === 0) {
+      imgs.push({
+        file: f,
+        id: id,
+        name: f.getName(),
+        baseName: f.getName().replace(/\.[^.]+$/, '').toLowerCase(),
+        createdMs: f.getDateCreated().getTime(),
+        used: false
+      });
+    }
+  }
+  // 新しい画像を優先チェックできるよう降順ソート
+  imgs.sort(function (a, b) { return b.createdMs - a.createdMs; });
+  return imgs;
+}
+
+/**
+ * 同フォルダ内の画像ファイルからレシピに合いそうな画像を自動マッチング
+ * 1) ファイル名一致  2) 作成時刻が前後24時間以内  3) 未設定レシピ1件＆未紐付け画像1枚なら確定紐付け
+ */
+function findMatchingFolderImage_(folderImages, recipeTitle, docTitle, docCreatedMs, allowSingleFallback) {
+  if (!folderImages || folderImages.length === 0) return null;
+  const titleKey = String(recipeTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
+  const docKey = String(docTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
+
+  // 1. ファイル名に料理名またはドキュメント名の一部が一致する画像を優先
+  for (let i = 0; i < folderImages.length; i++) {
+    const img = folderImages[i];
+    if (img.used) continue;
+    const key = img.baseName.replace(/[\s　・!！?？_-]/g, '');
+    if (key.length >= 2 && (titleKey.indexOf(key) !== -1 || key.indexOf(titleKey) !== -1 || docKey.indexOf(key) !== -1)) {
+      img.used = true;
+      return img.file;
+    }
+  }
+
+  // 2. ドキュメント作成時刻の前後24時間以内に同じフォルダへ置かれた画像を紐付け
+  let best = null;
+  let bestDiff = 24 * 60 * 60 * 1000;
+  for (let i = 0; i < folderImages.length; i++) {
+    const img = folderImages[i];
+    if (img.used) continue;
+    const diff = Math.abs(img.createdMs - docCreatedMs);
+    if (diff <= bestDiff) {
+      bestDiff = diff;
+      best = img;
+    }
+  }
+  if (best) {
+    best.used = true;
+    return best.file;
+  }
+
+  // 3. 写真未設定レシピ1件に対して未紐付け画像が1枚だけなら迷わず紐付け
+  if (allowSingleFallback) {
+    for (let i = 0; i < folderImages.length; i++) {
+      if (!folderImages[i].used) {
+        folderImages[i].used = true;
+        return folderImages[i].file;
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
  * フォルダ内のMarkdown / テキストファイル（.md / .txt）を解析して保存
  */
-function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderImages) {
+function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderImages, linkedImagesMap) {
   const docId = file.getId();
   const docUrl = file.getUrl();
   const docName = file.getName().replace(/\.(md|txt)$/i, '');
@@ -748,9 +887,10 @@ function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderI
   const rawText = file.getBlob().getDataAsString('UTF-8');
 
   const parsedRecipes = parsePlainTextRecipes_(rawText, docName);
-  if (parsedRecipes.length === 0) return [];
+  if (parsedRecipes.length === 0) return { savedIds: [], linkedPhotos: 0 };
 
   const savedIds = [];
+  let linkedPhotos = 0;
   const prevIds = (prevRecord && prevRecord.recipeIds) || [];
 
   parsedRecipes.forEach(function (parsed, idx) {
@@ -765,7 +905,7 @@ function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderI
     let photoFileId = (existing && existing.photoFileId) || '';
 
     if (!photoFileId && folderImages && folderImages.length > 0) {
-      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs);
+      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs, parsedRecipes.length === 1);
       if (matchedFile) {
         try {
           const blob = matchedFile.getBlob();
@@ -774,6 +914,8 @@ function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderI
           const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
           photoUrl = imgResult.photoUrl;
           photoFileId = imgResult.photoFileId;
+          if (linkedImagesMap) linkedImagesMap[matchedFile.getId()] = recipeId;
+          linkedPhotos++;
         } catch (err) {
           Logger.log('フォルダ画像コピー失敗: ' + err.message);
         }
@@ -810,7 +952,7 @@ function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderI
     savedIds.push(merged.id);
   });
 
-  return savedIds;
+  return { savedIds: savedIds, linkedPhotos: linkedPhotos };
 }
 
 function parsePlainTextRecipes_(rawText, fallbackTitle) {
@@ -870,71 +1012,9 @@ function parsePlainTextRecipes_(rawText, fallbackTitle) {
 }
 
 /**
- * 指定フォルダ内の画像ファイル一覧を収集
- */
-function collectImagesInFolder_(folder) {
-  const imgs = [];
-  const files = folder.getFiles();
-  while (files.hasNext()) {
-    const f = files.next();
-    if (f.isTrashed()) continue;
-    const mime = f.getMimeType() || '';
-    if (mime.indexOf('image/') === 0) {
-      imgs.push({
-        file: f,
-        id: f.getId(),
-        name: f.getName(),
-        baseName: f.getName().replace(/\.[^.]+$/, '').toLowerCase(),
-        createdMs: f.getDateCreated().getTime(),
-        used: false
-      });
-    }
-  }
-  return imgs;
-}
-
-/**
- * 同フォルダ内の画像ファイルからレシピに合いそうな画像を自動マッチング
- */
-function findMatchingFolderImage_(folderImages, recipeTitle, docTitle, docCreatedMs) {
-  if (!folderImages || folderImages.length === 0) return null;
-  const titleKey = String(recipeTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
-  const docKey = String(docTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
-
-  // 1. ファイル名に料理名またはドキュメント名の一部が一致する画像を優先
-  for (let i = 0; i < folderImages.length; i++) {
-    const img = folderImages[i];
-    if (img.used) continue;
-    const key = img.baseName.replace(/[\s　・!！?？_-]/g, '');
-    if (key.length >= 2 && (titleKey.indexOf(key) !== -1 || key.indexOf(titleKey) !== -1 || docKey.indexOf(key) !== -1)) {
-      img.used = true;
-      return img.file;
-    }
-  }
-
-  // 2. ドキュメント作成時刻の前後30分以内に同じフォルダへ置かれた画像を紐付け
-  let best = null;
-  let bestDiff = 30 * 60 * 1000;
-  for (let i = 0; i < folderImages.length; i++) {
-    const img = folderImages[i];
-    if (img.used) continue;
-    const diff = Math.abs(img.createdMs - docCreatedMs);
-    if (diff <= bestDiff) {
-      bestDiff = diff;
-      best = img;
-    }
-  }
-  if (best) {
-    best.used = true;
-    return best.file;
-  }
-  return null;
-}
-
-/**
  * 1つのGoogleドキュメントを解析してレシピJSON（＋埋め込み画像 or 同フォルダ画像）として保存
  */
-function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel, folderImages) {
+function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel, folderImages, linkedImagesMap) {
   const docId = file.getId();
   const docUrl = file.getUrl();
   const docName = file.getName();
@@ -942,14 +1022,12 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel,
   const doc = DocumentApp.openById(docId);
   const body = doc.getBody();
 
-  // ドキュメント内の埋め込み画像を取得
   const inlineImages = body.getImages();
-
-  // 構造化パース（1ドキュメント内に複数レシピがある場合にも対応）
   const parsedRecipes = parseGoogleDocBody_(body, docName);
-  if (parsedRecipes.length === 0) return [];
+  if (parsedRecipes.length === 0) return { savedIds: [], linkedPhotos: 0 };
 
   const savedIds = [];
+  let linkedPhotos = 0;
   const prevIds = (prevRecord && prevRecord.recipeIds) || [];
 
   parsedRecipes.forEach(function (parsed, idx) {
@@ -977,6 +1055,7 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel,
         const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
         photoUrl = imgResult.photoUrl;
         photoFileId = imgResult.photoFileId;
+        linkedPhotos++;
       } catch (err) {
         Logger.log('埋め込み画像抽出失敗 (' + docName + '): ' + err.message);
       }
@@ -984,7 +1063,7 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel,
 
     // 2) 埋め込み画像がなければ、同じフォルダに置かれた画像ファイルから自動マッチング
     if (!photoFileId && folderImages && folderImages.length > 0) {
-      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs);
+      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs, parsedRecipes.length === 1);
       if (matchedFile) {
         try {
           const blob = matchedFile.getBlob();
@@ -993,6 +1072,8 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel,
           const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
           photoUrl = imgResult.photoUrl;
           photoFileId = imgResult.photoFileId;
+          if (linkedImagesMap) linkedImagesMap[matchedFile.getId()] = recipeId;
+          linkedPhotos++;
         } catch (err) {
           Logger.log('フォルダ画像コピー失敗 (' + matchedFile.getName() + '): ' + err.message);
         }
@@ -1032,7 +1113,7 @@ function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel,
     savedIds.push(merged.id);
   });
 
-  return savedIds;
+  return { savedIds: savedIds, linkedPhotos: linkedPhotos };
 }
 
 /**
