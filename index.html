@@ -267,7 +267,7 @@
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="text-xs">
-                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v5.2・「レシピ集」参照＆合わせ調味料A/B対応）</p>
+                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v5.3・「レシピ集」参照＆合わせ調味料A/B厳守）</p>
                 <p class="text-stone-600 leading-relaxed">ご夫婦それぞれの Gemini「スキル」に貼り付けてお使いください。Geminiアプリ設定で <strong>Google Workspace（Googleドライブ）連携</strong> をオンにすると、「レシピ集」内の過去レシピを読んで好みを学習します。</p>
               </div>
               <button type="button" onclick="copySkillPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
@@ -581,7 +581,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.2（クックパッド風 合わせ調味料A/Bバッジ対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.3（合わせ調味料A/B統一ルール＆見出し自動継承）</p>
       </div>
     </div>
   </div>
@@ -709,7 +709,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
 ### 【普段の会話・提案モード】
 - レシピの相談・提案・URL読み込みアレンジ・写真整理をするときは、人間がスマホで読みやすく料理しやすい自然な形式で分かりやすく回答する（料理名、ひとこと紹介、目安時間・人数、材料、作り方、アレンジ・コツなど）。
-- 合わせ調味料・タレ・下味などまとめて混ぜる調味料がある場合は、クックパッド風に【A】（2組目があれば【B】）でグループ分けし、作り方では「混ぜ合わせた【A】を加える」のように分かりやすく書く。
+- **合わせ調味料のルール（厳守）**：2種類以上の調味料を同じタイミングで加える・混ぜる工程（タレ・合わせ調味料・下味・ドレッシング・煮汁など）があるときは、例外なく必ず【A】でグループ化し（下味と仕上げタレなど2組あるときは【A】【B】に分ける）、該当する調味料すべての先頭に【A】を付け、作り方では「混ぜ合わせた【A】を加える」のように書く。炒め油や仕上げの黒胡椒など単独で使うものには付けない。
 - この段階では登録用のコードブロックは出力しない（ただしURLと同時に登録を指示された場合を除く）。
 - 回答の最後に、さりげなく「アレンジの相談や、美味しかったら『これ登録して』と言ってくださいね！」と添える。
 
@@ -723,7 +723,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 ※1行目は必ず \`# [レシピ帳] 料理名\` にする。
 ※カテゴリは \`主菜\` / \`副菜\` / \`汁物\` / \`ご飯・麺\` / \`スイーツ\` のいずれか1つ。
 ※材料は必ず \`- 食材名 | 分量\` の形式で1行1品にする。
-※合わせ調味料・タレ等でまとめて混ぜる調味料は、クックパッド風に材料の先頭へ \`[A] \`（2組目があれば \`[B] \`）を付け、作り方では「混ぜ合わせた【A】を加える」と書く。
+※**合わせ調味料のルール（厳守）**：2種類以上の調味料を同時に加える・混ぜる工程（タレ・下味・煮汁等）があるときは、見出し行を作らず**必ず該当する調味料のすべての行の先頭**へ \`[A] \`（2組目があれば \`[B] \`）を付け、手順では必ず \`【A】\` と書く（単独で使う油や仕上げの薬味には付けない）。
 ※手順は必ず \`1. \` から始まる番号リストにする。
 
 \`\`\`text
@@ -1653,15 +1653,51 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       let mode = 'meta';
       let ingredientRawBuffer = [];
       let isVerticalTableIngredients = false;
+      let currentIngGroup = '';
+
+      function normalizeIngredientGroupPrefix(rawName) {
+        const s = stripMdInline(rawName);
+        if (!s) return s;
+        // 既に [A] / 【A】 / (A) / A: / A 等のプレフィックスがある場合は [A] へ統一
+        const mBracket = s.match(/^[\[【（(]([A-Da-dＡ-Ｄ])[】\]）)]\s*(.+)$/);
+        if (mBracket) {
+          return `[${mBracket[1].normalize('NFKC').toUpperCase()}] ${mBracket[2].trim()}`;
+        }
+        const mBare = s.match(/^([A-Da-dＡ-Ｄ])(?:[:：．.]\s*|\s+)(.+)$/);
+        if (mBare) {
+          return `[${mBare[1].normalize('NFKC').toUpperCase()}] ${mBare[2].trim()}`;
+        }
+        if (/^[★☆◎●○◆◇▲△]\s*/.test(s)) {
+          return s;
+        }
+        return currentIngGroup ? `${currentIngGroup} ${s}` : s;
+      }
+
+      function detectIngredientGroupHeader(rawLine) {
+        if (rawLine.includes('|') || rawLine.includes('｜') || rawLine.includes('\t')) return null;
+        const plain = stripMdInline(rawLine).trim();
+        if (!plain || plain.length > 24) return null;
+        // 例: 【A】 / [A] / 【A】合わせ調味料 / ■A（たれ） / ■B（仕上げ） / A: / A（合わせ調味料）
+        const mLet = plain.match(/^(?:[#＃■□◆◇●○★☆\-・*•\s]*)?(?:【|\[|（|\(|＜|<)?([A-Da-dＡ-Ｄ])(?:】|\]|）|\)|＞|>)?(?:\s*[:：]?\s*(?:合わせ調味料|調味料|たれ|タレ|下味|煮汁|ドレッシング|ソース|あん|つけダレ|漬けダレ|合わせダレ|味付け|衣|仕上げ|トッピング|とろみ)(?:[（(][^）)]*[）)])?|\s*[（(](?:合わせ調味料|調味料|たれ|タレ|下味|煮汁|ドレッシング|ソース|味付け|衣|仕上げ|あん|トッピング|とろみ)[^）)]*[）)])?\s*[:：]?\s*$/);
+        if (mLet) {
+          return `[${mLet[1].normalize('NFKC').toUpperCase()}]`;
+        }
+        const mSym = plain.match(/^([★☆◎●])\s*(?:合わせ調味料|調味料|たれ|タレ|下味|煮汁|ドレッシング|ソース|味付け)\s*[:：]?\s*$/);
+        if (mSym) {
+          return mSym[1];
+        }
+        return null;
+      }
 
       function flushIngredientBuffer() {
         if (ingredientRawBuffer.length === 0) return;
+        currentIngGroup = '';
         if (isVerticalTableIngredients) {
           // スマホのテーブルコピー（材料名→改行→分量 の2行ペア）を結合
           for (let i = 0; i < ingredientRawBuffer.length; i += 2) {
             const name = ingredientRawBuffer[i];
             const amount = ingredientRawBuffer[i + 1] || '適量';
-            if (name) result.ingredients.push({ name, amount });
+            if (name) result.ingredients.push({ name: normalizeIngredientGroupPrefix(name), amount });
           }
         } else {
           for (const rawLine of ingredientRawBuffer) {
@@ -1670,14 +1706,21 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         }
         ingredientRawBuffer = [];
         isVerticalTableIngredients = false;
+        currentIngGroup = '';
       }
 
       function pushSingleIngredientLine(line) {
+        // 合わせ調味料グループ見出し行（例: 【A】合わせ調味料 / A:）なら以降へ自動継承
+        const grpHeader = detectIngredientGroupHeader(line);
+        if (grpHeader) {
+          currentIngGroup = grpHeader;
+          return;
+        }
         // タブ区切り（Geminiリッチコピー）
         if (line.includes('\t')) {
           const cols = line.split(/\t+/).map(c => stripMdInline(c)).filter(Boolean);
           if (cols.length >= 2 && !/^(材料|食材|品目)$/.test(cols[0])) {
-            result.ingredients.push({ name: cols[0], amount: cols.slice(1).join(' ') });
+            result.ingredients.push({ name: normalizeIngredientGroupPrefix(cols[0]), amount: cols.slice(1).join(' ') });
             return;
           }
         }
@@ -1688,30 +1731,30 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         if (c.includes('|') || c.includes('｜')) {
           const cols = c.split(/[|｜]/).map(s => stripMdInline(s)).filter(Boolean);
           if (cols.length >= 2 && !/^(材料|食材|品目)$/.test(cols[0])) {
-            result.ingredients.push({ name: cols[0], amount: cols.slice(1).join(' ') });
+            result.ingredients.push({ name: normalizeIngredientGroupPrefix(cols[0]), amount: cols.slice(1).join(' ') });
             return;
           }
         }
 
-        // 「材料: 分量」「材料：分量」「材料…分量」
+        // 「材料: 分量」「材料：分量」「材料…分量」（ただし先頭「A: 醤油 大さじ2」はコロン区切りに誤認させない）
         const mColon = c.match(/^(.+?)\s*[:：…]\s*(.+)$/);
-        if (mColon) {
-          result.ingredients.push({ name: stripMdInline(mColon[1]), amount: stripMdInline(mColon[2]) });
+        if (mColon && !/^[A-Da-dＡ-Ｄ]$/.test(stripMdInline(mColon[1]))) {
+          result.ingredients.push({ name: normalizeIngredientGroupPrefix(mColon[1]), amount: stripMdInline(mColon[2]) });
           return;
         }
         // 全角・半角スペース2つ以上区切り
         const mWide = c.match(/^(.+?)(?:　|\s{2,})(.+)$/);
         if (mWide) {
-          result.ingredients.push({ name: stripMdInline(mWide[1]), amount: stripMdInline(mWide[2]) });
+          result.ingredients.push({ name: normalizeIngredientGroupPrefix(mWide[1]), amount: stripMdInline(mWide[2]) });
           return;
         }
         // 末尾が分量っぽいパターン（数字・大さじ・小さじ・適量・少々・各・お好み等）
         const mAmt = c.match(/^(.+?)\s+((?:[0-9０-９一二三四五六七八九十半約]|大さじ|小さじ|適量|少々|各|お好み|ひとつまみ|カップ|本|個|枚|玉|袋|缶|パック|束|かけ|片|ml|cc|g|kg).*)$/i);
         if (mAmt) {
-          result.ingredients.push({ name: stripMdInline(mAmt[1]), amount: stripMdInline(mAmt[2]) });
+          result.ingredients.push({ name: normalizeIngredientGroupPrefix(mAmt[1]), amount: stripMdInline(mAmt[2]) });
           return;
         }
-        result.ingredients.push({ name: c, amount: '適量' });
+        result.ingredients.push({ name: normalizeIngredientGroupPrefix(c), amount: '適量' });
       }
 
       function detectSectionHeader(line) {
@@ -2112,18 +2155,32 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       return escapeHtml(name);
     }
 
-    function formatStepTextHtml(rawStep, done) {
-      const escaped = escapeHtml(rawStep);
-      return escaped.replace(/(?:【|\[)([A-Za-zＡ-Ｚ])(?:】|\])/g, (_, ch) => {
-        const tag = normalizeGroupTag(ch);
+    function formatStepTextHtml(rawStep, done, activeGroups) {
+      let html = escapeHtml(rawStep);
+      const makeBadge = (tag) => {
         const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(tag);
         return `<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 mx-0.5 rounded-md text-[11px] font-bold align-baseline ${cls}">${escapeHtml(tag)}</span>`;
-      });
+      };
+      // 1) 【A】 / [A] をバッジ化
+      html = html.replace(/(?:【|\[)([A-Da-dＡ-Ｄ])(?:】|\])/g, (_, ch) => makeBadge(normalizeGroupTag(ch)));
+      // 2) 材料側に [A] 等がある場合は、手順内のカッコなし「Aを混ぜる」「混ぜたAを加える」もバッジ化
+      if (activeGroups && activeGroups.size > 0) {
+        html = html.replace(/(^|[^A-Za-z0-9>])([A-DＡ-Ｄ])(?=[をとにでのへも、。加混])/g, (full, pre, ch) => {
+          const tag = normalizeGroupTag(ch);
+          return activeGroups.has(tag) ? `${pre}${makeBadge(tag)}` : full;
+        });
+      }
+      return html;
     }
 
     function renderCookingLists(r) {
       const ings = r.ingredients || [];
       const steps = r.steps || [];
+      const activeGroups = new Set();
+      ings.forEach(ing => {
+        const m = String((ing && ing.name) || '').trim().match(/^[\[【（(]([A-Da-dＡ-Ｄ])[】\]）)]/);
+        if (m) activeGroups.add(normalizeGroupTag(m[1]));
+      });
       document.getElementById('detail-ing-progress').textContent = ings.length ? `(${state.checkedIngredients.size}/${ings.length})` : '';
       document.getElementById('detail-step-progress').textContent = steps.length ? `(${state.checkedSteps.size}/${steps.length})` : '';
 
@@ -2147,7 +2204,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
             return `
               <li onclick="toggleStepCheck(${i})" class="cursor-pointer flex items-start gap-3 p-3.5 rounded-2xl border select-none active:scale-[0.99] ${done ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-stone-200'}">
                 <span class="w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${done ? 'bg-emerald-500 text-white' : 'bg-orange-100 text-orange-700'}">${done ? '✓' : (i + 1)}</span>
-                <p class="text-sm leading-relaxed ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${formatStepTextHtml(step, done)}</p>
+                <p class="text-sm leading-relaxed ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${formatStepTextHtml(step, done, activeGroups)}</p>
               </li>`;
           }).join('')
         : '<li class="text-xs text-stone-400">手順が未登録です</li>';
