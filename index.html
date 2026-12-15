@@ -352,8 +352,9 @@
         </div>
 
         <details id="save-details-accordion" class="bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden">
-          <summary class="px-4 py-3 text-xs font-bold text-stone-700 cursor-pointer select-none">
-            ▾ 材料・手順・タグの詳細を確認／編集する
+          <summary class="px-4 py-3 text-xs font-bold text-stone-700 cursor-pointer select-none flex items-center justify-between gap-2">
+            <span>▾ 材料・手順・タグの詳細を確認／編集</span>
+            <span id="save-parsed-badge" class="text-[11px] font-bold text-emerald-700"></span>
           </summary>
           <div class="px-4 pb-4 pt-2 space-y-3 border-t border-stone-200">
             <div class="grid grid-cols-2 gap-3">
@@ -547,7 +548,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v3.0（画像なし軽量UI・コピー即登録対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v3.1（コピー自動整理パーサー強化版）</p>
       </div>
     </div>
   </div>
@@ -1226,68 +1227,229 @@
       openSaveModal(parsed, true);
     }
 
+    function stripMdInline(str) {
+      return String(str || '')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .replace(/__([^_]+)__/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .replace(/^\*+\s*/, '')
+        .replace(/\s*\*+$/, '')
+        .trim();
+    }
+
     function parseRecipeTextLocally(rawText) {
-      const lines = rawText.replace(/\r\n/g, '\n').split('\n').map(l => l.trim()).filter(Boolean);
+      const rawLines = String(rawText || '')
+        .replace(/\r\n/g, '\n')
+        .replace(/\r/g, '\n')
+        .split('\n');
+
+      const lines = [];
+      for (const rl of rawLines) {
+        const trimmed = rl.trim();
+        if (!trimmed) continue;
+        // コードブロック境界行（```markdown 等）をスキップ
+        if (/^```/.test(trimmed)) continue;
+        lines.push(rl.replace(/^\s+|\s+$/g, ''));
+      }
+
       const result = {
         title: '', category: '', cookTime: '15分', servings: '2人分', emoji: '',
         rating: 5, tags: [], source: 'Gemini', author: '', memo: '', ingredients: [], steps: []
       };
+
+      // 先に [レシピ帳] / 【レシピ帳】 付き行があれば最優先でタイトルに確定（挨拶文を誤採用しない）
+      for (const line of lines) {
+        const plain = stripMdInline(line);
+        if (/^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(plain)) {
+          result.title = plain.replace(/^#+\s*/, '').replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
+          break;
+        }
+      }
+
       let mode = 'meta';
+      let ingredientRawBuffer = [];
+      let isVerticalTableIngredients = false;
+
+      function flushIngredientBuffer() {
+        if (ingredientRawBuffer.length === 0) return;
+        if (isVerticalTableIngredients) {
+          // スマホのテーブルコピー（材料名→改行→分量 の2行ペア）を結合
+          for (let i = 0; i < ingredientRawBuffer.length; i += 2) {
+            const name = ingredientRawBuffer[i];
+            const amount = ingredientRawBuffer[i + 1] || '適量';
+            if (name) result.ingredients.push({ name, amount });
+          }
+        } else {
+          for (const rawLine of ingredientRawBuffer) {
+            pushSingleIngredientLine(rawLine);
+          }
+        }
+        ingredientRawBuffer = [];
+        isVerticalTableIngredients = false;
+      }
+
+      function pushSingleIngredientLine(line) {
+        // タブ区切り（Geminiリッチコピー）
+        if (line.includes('\t')) {
+          const cols = line.split(/\t+/).map(c => stripMdInline(c)).filter(Boolean);
+          if (cols.length >= 2 && !/^(材料|食材|品目)$/.test(cols[0])) {
+            result.ingredients.push({ name: cols[0], amount: cols.slice(1).join(' ') });
+            return;
+          }
+        }
+        const c = stripMdInline(line.replace(/^[-・*•●○▪︎▫︎◆◇■□]\s*/, ''));
+        if (!c || /^(材料|食材|分量|量)$/.test(c)) return;
+
+        // 「材料: 分量」「材料：分量」「材料…分量」「材料 - 分量」
+        const mColon = c.match(/^(.+?)\s*[:：…]\s*(.+)$/);
+        if (mColon) {
+          result.ingredients.push({ name: stripMdInline(mColon[1]), amount: stripMdInline(mColon[2]) });
+          return;
+        }
+        // 全角・半角スペース2つ以上区切り
+        const mWide = c.match(/^(.+?)(?:　|\s{2,})(.+)$/);
+        if (mWide) {
+          result.ingredients.push({ name: stripMdInline(mWide[1]), amount: stripMdInline(mWide[2]) });
+          return;
+        }
+        // 末尾が分量っぽいパターン（数字・大さじ・小さじ・適量・少々・各・お好み等）
+        const mAmt = c.match(/^(.+?)\s+((?:[0-9０-９一二三四五六七八九十半約]|大さじ|小さじ|適量|少々|各|お好み|ひとつまみ|カップ|本|個|枚|玉|袋|缶|パック|束|かけ|片|ml|cc|g|kg).*)$/i);
+        if (mAmt) {
+          result.ingredients.push({ name: stripMdInline(mAmt[1]), amount: stripMdInline(mAmt[2]) });
+          return;
+        }
+        result.ingredients.push({ name: c, amount: '適量' });
+      }
+
+      function detectSectionHeader(line) {
+        const plain = stripMdInline(line);
+        // 先頭の記号・見出し#・絵文字を剥がして判定
+        const cleaned = plain
+          .replace(/^[#＃\s・●■◆◇★☆▼▽▶▷【\[（(]+/, '')
+          .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, '')
+          .replace(/[】\]）)：:\s]+$/, '');
+        if (!cleaned || cleaned.length > 26) return null;
+        if (/^(材料|食材|用意するもの|材料一覧)(?:[\s（(].*)?$/.test(cleaned)) return 'ingredients';
+        if (/^(作り方|手順|調理手順|つくり方|レシピ手順|工程)(?:[\s（(].*)?$/.test(cleaned)) return 'steps';
+        if (/^(メモ|ポイント|コツ|感想|アレンジ|美味しく作るコツ|ワンポイント)(?:[\s（(].*)?$/.test(cleaned)) return 'memo';
+        return null;
+      }
 
       for (const line of lines) {
-        if (/^[-ー=＝_*＊]{3,}$/.test(line) || /^\|[\s:-]+\|/.test(line)) continue;
-        const secClean = line.replace(/^[#＃\s・●■◆【\[]+/, '').replace(/[】\]：:\s]+$/, '');
-        if (/^(材料|食材|用意するもの)/.test(secClean) && line.length <= 24) { mode = 'ingredients'; continue; }
-        if (/^(作り方|手順|調理手順|つくり方)/.test(secClean) && line.length <= 24) { mode = 'steps'; continue; }
-        if (/^(メモ|ポイント|コツ|感想)/.test(secClean) && line.length <= 24) { mode = 'memo'; continue; }
+        const plain = stripMdInline(line);
+        if (/^[-ー=＝_*＊~〜]{3,}$/.test(plain)) continue;
+        if (/^\|[\s:|\-ー]+\|$/.test(line)) continue;
 
-        if (!result.title && (/^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(line) || /^#\s+/.test(line))) {
-          result.title = line.replace(/^#+\s*/, '').replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
+        // 末尾のGemini案内フレーズを除外
+        if (/コピーしてレシピ帳アプリ|Googleドキュメントにエクスポート|レシピ集.*登録/.test(plain) && plain.length > 25 && (result.steps.length > 0 || result.ingredients.length > 0)) {
           continue;
         }
-        const meta = line.match(/^(?:[-・*•]\s*)?(カテゴリ|カテゴリー|調理時間|時間|人数|絵文字|評価|星|タグ|出典|ソース|登録者|作成者|メモ|感想|ポイント)\s*[:：]\s*(.+)$/);
-        if (meta) {
-          const k = meta[1], v = meta[2].trim();
+
+        // セクション見出し判定
+        const sec = detectSectionHeader(line);
+        if (sec) {
+          if (mode === 'ingredients') flushIngredientBuffer();
+          // 「材料（2人分）」から人数も自動抽出
+          const srvM = plain.match(/[（(]([^）)]*人分[^）)]*)[）)]/);
+          if (srvM) result.servings = srvM[1].trim();
+          mode = sec;
+          continue;
+        }
+
+        // タイトル行（[レシピ帳] または # 見出し）
+        if (/^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(plain)) {
+          result.title = plain.replace(/^#+\s*/, '').replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
+          continue;
+        }
+        if (!result.title && /^#\s+/.test(line)) {
+          result.title = stripMdInline(line.replace(/^#+\s*/, ''));
+          continue;
+        }
+
+        // メタ情報行（太字・箇条書き・記号付きにも対応）
+        const metaLine = plain.replace(/^[-・*•●○]\s*/, '');
+        const meta = metaLine.match(/^(カテゴリ|カテゴリー|調理時間|所要時間|時間|人数|分量目安|絵文字|評価|星|タグ|出典|ソース|登録者|作成者|メモ|感想|ポイント|コツ)\s*[:：]\s*(.+)$/);
+        if (meta && mode !== 'steps') {
+          const k = meta[1], v = stripMdInline(meta[2]);
           if (k === 'カテゴリ' || k === 'カテゴリー') result.category = v;
-          else if (k === '調理時間' || k === '時間') result.cookTime = v;
-          else if (k === '人数') result.servings = v;
+          else if (k === '調理時間' || k === '所要時間' || k === '時間') result.cookTime = v;
+          else if (k === '人数' || k === '分量目安') result.servings = v;
           else if (k === '絵文字') result.emoji = v;
           else if (k === '評価' || k === '星') { const m = v.match(/[1-5]/); if (m) result.rating = Number(m[0]); }
           else if (k === 'タグ') result.tags = v.split(/[、,，\s#＃]+/).filter(Boolean);
           else if (k === '出典' || k === 'ソース') result.source = v;
-          else if (k === '登録者' || k === '作成者') result.author = v;
-          else if (k === 'メモ' || k === '感想' || k === 'ポイント') result.memo = result.memo ? `${result.memo}\n${v}` : v;
+          else if (k === 'メモ' || k === '感想' || k === 'ポイント' || k === 'コツ') result.memo = result.memo ? `${result.memo}\n${v}` : v;
           continue;
         }
+
+        // Markdownテーブル行（| 材料 | 分量 |）はどのモードでも材料として拾う
         if (line.startsWith('|') && line.endsWith('|')) {
-          const cols = line.slice(1, -1).split('|').map(c => c.trim());
-          if (cols.length >= 2 && cols[0] && !/^(材料|食材)$/.test(cols[0])) {
+          const cols = line.slice(1, -1).split('|').map(c => stripMdInline(c));
+          if (cols.length >= 2 && cols[0] && !/^(材料|食材|品目)$/.test(cols[0])) {
             result.ingredients.push({ name: cols[0], amount: cols[1] || '適量' });
           }
           continue;
         }
+
+        // タブ区切り行（材料	分量）
+        if (line.includes('\t') && (mode === 'ingredients' || mode === 'meta')) {
+          const cols = line.split(/\t+/).map(c => stripMdInline(c)).filter(Boolean);
+          if (cols.length >= 2) {
+            if (/^(材料|食材)$/.test(cols[0])) {
+              mode = 'ingredients';
+              continue;
+            }
+            result.ingredients.push({ name: cols[0], amount: cols.slice(1).join(' ') });
+            mode = 'ingredients';
+            continue;
+          }
+        }
+
+        // タイトル未確定時のフォールバック（前置き挨拶っぽい1行はスキップ）
         if (!result.title && mode === 'meta') {
-          result.title = line.replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
+          if (/^(はい|承知|かしこまり|わかりまし|了解|お待たせ|こちら)/.test(plain) && /[。！!]$/.test(plain)) {
+            continue;
+          }
+          result.title = plain.replace(/^#+\s*/, '').replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim();
           continue;
         }
+
         if (mode === 'ingredients') {
-          const c = line.replace(/^[-・*•●○]\s*/, '');
-          const m1 = c.match(/^(.+?)\s*[:：…・]\s*(.+)$/);
-          const m2 = c.match(/^(.+?)\s+([0-9０-９一二三四五六七八九十半少適大小約].*)$/);
-          if (m1) result.ingredients.push({ name: m1[1].trim(), amount: m1[2].trim() });
-          else if (m2) result.ingredients.push({ name: m2[1].trim(), amount: m2[2].trim() });
-          else result.ingredients.push({ name: c, amount: '適量' });
+          // 1行目が「分量」「量」だけならスマホの縦並びテーブルコピーと判定
+          if (ingredientRawBuffer.length === 0 && result.ingredients.length === 0 && /^(分量|量)$/.test(plain)) {
+            isVerticalTableIngredients = true;
+            continue;
+          }
+          // 途中で番号付き手順が始まったら自動的に steps モードへ切替
+          if (/^(?:[1１][\.\)）]\s+|ステップ\s*1)/.test(plain) && (result.ingredients.length > 0 || ingredientRawBuffer.length > 0)) {
+            flushIngredientBuffer();
+            mode = 'steps';
+            const step = plain.replace(/^(?:ステップ|Step|STEP)?\s*[0-9０-９]+[\.\)）:：\s]+/, '').trim();
+            if (step) result.steps.push(step);
+            continue;
+          }
+          ingredientRawBuffer.push(line);
         } else if (mode === 'steps') {
-          const step = line.replace(/^(?:ステップ|Step|STEP)?\s*\d+[\.\)）:：\s]+/, '').trim();
+          const step = plain.replace(/^(?:ステップ|Step|STEP)?\s*[0-9０-９]+[\.\)）:：\s]+/, '').replace(/^[-・*•]\s*/, '').trim();
           if (step) result.steps.push(step);
         } else if (mode === 'memo') {
-          result.memo = result.memo ? `${result.memo}\n${line}` : line;
+          const m = plain.replace(/^[-・*•]\s*/, '');
+          if (m) result.memo = result.memo ? `${result.memo}\n${m}` : m;
+        } else if (/^[0-9０-９]+[\.\)）]\s+/.test(plain)) {
+          // 見出しがなくても番号リストなら手順として拾う
+          const step = plain.replace(/^[0-9０-９]+[\.\)）]\s+/, '').trim();
+          if (step) result.steps.push(step);
         }
       }
+
+      if (mode === 'ingredients') flushIngredientBuffer();
 
       if (!result.title) result.title = '無題のレシピ';
       if (!['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'].includes(result.category)) result.category = guessCategoryLocal(result.title);
       if (!result.emoji) result.emoji = guessEmojiLocal(result.category);
+      if (result.tags.length === 0 && result.ingredients.length > 0) {
+        result.tags = result.ingredients.slice(0, 3).map(i => i.name.replace(/（.*?）|\(.*?\)/g, '').trim()).filter(s => s && s.length <= 10);
+      }
       return result;
     }
 
@@ -1328,7 +1490,20 @@
       state.saveKeepExistingPhoto = Boolean(r.photoUrl && !r.photoDataUrl);
       updateSavePhotoPreview();
 
-      document.getElementById('save-details-accordion').open = !recipeData;
+      const ingCount = (r.ingredients || []).length;
+      const stepCount = (r.steps || []).length;
+      const badge = document.getElementById('save-parsed-badge');
+      if (badge) {
+        if (ingCount > 0 || stepCount > 0) {
+          badge.textContent = `材料${ingCount}品・手順${stepCount}件 ✓`;
+          badge.className = 'text-[11px] font-bold text-emerald-700';
+        } else {
+          badge.textContent = recipeData ? '⚠️ 材料・手順を確認してください' : '';
+          badge.className = 'text-[11px] font-bold text-amber-600';
+        }
+      }
+      // 読み込み確認しやすいように新規取り込み時はアコーディオンを開いておく
+      document.getElementById('save-details-accordion').open = (!recipeData || ingCount === 0 || stepCount === 0 || Boolean(isNewDraft));
       openModal('save-modal');
     }
 
