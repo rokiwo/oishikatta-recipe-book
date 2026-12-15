@@ -956,11 +956,27 @@ function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderI
 }
 
 function parsePlainTextRecipes_(rawText, fallbackTitle) {
-  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+  let targetText = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  // コードブロック（```text 〜 ```）が含まれる場合は内側を優先抽出
+  const fenceMatches = [];
+  const fenceRe = /```(?:[a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  let fm;
+  while ((fm = fenceRe.exec(targetText)) !== null) {
+    if (fm[1] && fm[1].trim()) fenceMatches.push(fm[1].trim());
+  }
+  if (fenceMatches.length > 0) {
+    targetText = fenceMatches.find(function (b) {
+      return /\[レシピ帳\]|【レシピ帳】|\[材料\]|\[作り方\]|材料/.test(b);
+    }) || fenceMatches[0];
+  }
+
+  const lines = targetText.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
   const current = createEmptyParsed_(cleanRecipeTitle_(fallbackTitle));
   let mode = 'meta';
 
   lines.forEach(function (line) {
+    if (/^```/.test(line)) return;
     if (/^[-ー=＝_*＊]{3,}$/.test(line) || /^\|[\s:-]+\|/.test(line)) return;
     const secClean = line.replace(/^[#＃\s・●■◆【\[]+/, '').replace(/[】\]：:\s]+$/, '');
     if (/^(材料|食材|用意するもの)/.test(secClean) && line.length <= 24) { mode = 'ingredients'; return; }
@@ -1000,7 +1016,7 @@ function parsePlainTextRecipes_(rawText, fallbackTitle) {
       const ing = parseIngredientLine_(line);
       if (ing) current.ingredients.push(ing);
     } else if (mode === 'steps') {
-      const step = line.replace(/^(?:ステップ|Step|STEP)?\s*\d+[\.\)）:：\s]+/, '').trim();
+      const step = line.replace(/^(?:ステップ|Step|STEP)?\s*[0-9０-９]+[\.\)）:：\s]+/, '').trim();
       if (step) current.steps.push(step);
     } else if (mode === 'memo') {
       current.memo = current.memo ? (current.memo + '\n' + line) : line;
@@ -1204,7 +1220,8 @@ function parseGoogleDocBody_(body, fallbackTitle) {
 
     const text = b.text;
 
-    // 水平線や区切り文字
+    // コードブロック境界行・水平線や区切り文字
+    if (/^```/.test(text)) return;
     if (/^[-ー=＝_*＊]{3,}$/.test(text)) return;
 
     // 1. セクション見出し判定（材料 / 作り方 / メモ）
@@ -1318,6 +1335,14 @@ function cleanRecipeTitle_(raw) {
 function parseIngredientLine_(line) {
   const cleaned = line.replace(/^[-・*•●○]\s*/, '').trim();
   if (!cleaned) return null;
+
+  // v4.0 コードブロック標準形式：「- 食材名 | 分量」または「食材名 | 分量」
+  if (cleaned.indexOf('|') !== -1 || cleaned.indexOf('｜') !== -1) {
+    const cols = cleaned.split(/[|｜]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (cols.length >= 2 && !/^(材料|食材|品目)$/.test(cols[0])) {
+      return { name: cols[0], amount: cols.slice(1).join(' ') };
+    }
+  }
 
   // 「材料：分量」「材料 … 分量」「材料  分量」に対応
   const colonMatch = cleaned.match(/^(.+?)\s*[:：…・]\s*(.+)$/);

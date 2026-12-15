@@ -80,7 +80,7 @@
         </span>
         <div>
           <h1 class="text-base font-bold tracking-tight text-stone-800 leading-tight whitespace-nowrap">おいしかったレシピ帳</h1>
-          <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Gemini自動取り込み × Googleドライブ</p>
+          <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Geminiコードブロック即登録 × Googleドライブ</p>
         </div>
       </button>
 
@@ -157,10 +157,10 @@
           <div class="flex items-center justify-between gap-2 text-xs text-stone-500 px-0.5">
             <span id="recipe-count-label">0件のレシピ</span>
             <div class="flex items-center gap-1.5">
-              <button type="button" onclick="quickImportFromClipboard()" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-bold shadow-sm active:scale-95 transition">
-                📋 コピーから即登録
+              <button type="button" onclick="quickImportFromClipboard()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-bold shadow-sm active:scale-95 transition">
+                <span>📋 コピーから即登録</span>
               </button>
-              <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-stone-600 font-bold hover:text-orange-600 active:scale-95 transition py-1.5 px-2 rounded-xl bg-white border border-stone-200">
+              <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-stone-600 font-bold hover:text-orange-600 active:scale-95 transition py-2 px-2.5 rounded-xl bg-white border border-stone-200">
                 ＋手入力
               </button>
             </div>
@@ -173,101 +173,132 @@
           <div id="empty-state" class="hidden py-12 text-center bg-white rounded-3xl border border-stone-200 px-6">
             <div class="text-4xl mb-3">🍽️</div>
             <p class="font-bold text-stone-700 mb-1">まだレシピがありません</p>
-            <p class="text-xs text-stone-500 mb-4 leading-relaxed">GeminiからGoogleドキュメントへエクスポートして「同期」を押すか、使い方マニュアルをご覧ください。</p>
+            <p class="text-xs text-stone-500 mb-4 leading-relaxed">Geminiで「これ登録して」→コードブロックをコピーして<strong>「📋 コピーから即登録」</strong>するか、Googleドライブ「レシピ集」から同期してください。</p>
             <div class="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onclick="quickImportFromClipboard()" class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm">
+                📋 コピーから即登録
+              </button>
               <button type="button" onclick="resetFilters()" class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold">
                 フィルタを解除
               </button>
-              <button type="button" onclick="openManual()" class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold">
-                📖 使い方マニュアルを見る
+              <button type="button" onclick="openManual()" class="px-4 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 text-xs font-bold">
+                📖 使い方マニュアル
               </button>
             </div>
           </div>
         </section>
 
-        <!-- ===== 画面2：Gemini自動登録ガイド & クイック追加 ===== -->
+        <!-- ===== 画面2：登録・Geminiスキル（2段階コードブロック即登録 + ドライブ併用） ===== -->
         <section id="view-guide" class="hidden space-y-5">
 
-          <!-- 自動登録フローカード -->
+          <!-- メイン：コードブロックから3秒即登録 -->
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
-            <div class="flex items-center gap-2.5">
-              <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 text-xl">✨</span>
-              <div>
-                <h2 class="text-base font-bold text-stone-800">普段のGeminiから自動でレシピ登録（無料・$0）</h2>
-                <p class="text-xs text-stone-500">食材相談・クックパッド・チラシ写真すべて同じ手順でOK！</p>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
-                <div class="flex items-center gap-2 mb-1">
-                  <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">1</span>
-                  <span class="text-xs font-bold text-stone-800">専用スキルに相談・読込</span>
-                </div>
-                <p class="text-xs text-stone-600 leading-relaxed">食材相談、クックパッドURL、スーパーのチラシ写真を専用スキルに送ります（過去の好みも学習！）。</p>
-              </div>
-              <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
-                <div class="flex items-center gap-2 mb-1">
-                  <span class="w-6 h-6 rounded-full bg-orange-500 text-white text-xs font-bold flex items-center justify-center">2</span>
-                  <span class="text-xs font-bold text-stone-800">回答を「コピー」（0.5秒）</span>
-                </div>
-                <p class="text-xs text-stone-600 leading-relaxed">「登録して」で出た回答を<strong>コピー</strong>するだけ！エクスポート待ち時間ゼロです（※「レシピ集」フォルダ同期も併用可）。</p>
-              </div>
-              <div class="bg-stone-50 rounded-2xl p-3.5 border border-stone-100">
-                <div class="flex items-center gap-2 mb-1">
-                  <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">3</span>
-                  <span class="text-xs font-bold text-stone-800">「コピーから即登録」1タップ</span>
-                </div>
-                <p class="text-xs text-stone-600 leading-relaxed">アプリの<strong>「📋 コピーから即登録」</strong>を押すと自動で材料・手順に整理されて3秒で保存完了！</p>
-              </div>
-            </div>
-
-            <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div class="text-xs">
-                <p class="font-bold text-stone-800 mb-0.5">夫婦それぞれのGeminiに「専用スキル」を設定</p>
-                <p class="text-stone-600">下のボタンで最新スキルプロンプトをコピーして、Geminiのスキル設定に貼り付けるだけです。</p>
-              </div>
-              <button type="button" onclick="copySkillPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
-                📋 専用スキルプロンプトをコピー
-              </button>
-            </div>
-
-            <div class="text-right">
-              <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 underline">
-                📖 写真付き・詳しい使い方マニュアルを開く →
-              </button>
-            </div>
-          </div>
-
-          <!-- クイック登録（コピペ自動整形：API課金ゼロ） -->
-          <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
             <div class="flex items-center justify-between gap-2">
-              <div>
-                <h3 class="text-base font-bold text-stone-800">⚡ コピーしたレシピを爆速登録（無料・$0）</h3>
-                <p class="text-xs text-stone-500 mt-0.5">Geminiの回答をコピーしたら、下のボタンを押すだけで自動整理されます。</p>
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 text-xl">⚡</span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold">おすすめ・3秒</span>
+                    <h2 class="text-base font-bold text-stone-800">コードブロックから即登録（無料・$0）</h2>
+                  </div>
+                  <p class="text-xs text-stone-500 mt-0.5">普段は読みやすく相談 → 「これ登録して」で出た枠をコピーするだけ！</p>
+                </div>
               </div>
               <button type="button" onclick="insertSamplePasteText()" class="shrink-0 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
                 サンプル入力
               </button>
             </div>
 
-            <button type="button" onclick="quickImportFromClipboard()" class="w-full py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-sm font-bold shadow-md active:scale-[0.99] transition">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div class="bg-stone-50 rounded-2xl p-3 border border-stone-100">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="w-5 h-5 rounded-full bg-stone-700 text-white text-[11px] font-bold flex items-center justify-center">1</span>
+                  <span class="text-xs font-bold text-stone-800">普段通り読みやすく相談</span>
+                </div>
+                <p class="text-[11px] text-stone-600 leading-relaxed">食材相談・クックパッドURL・チラシ写真を専用スキルに送ると、料理しやすい自然な形式で提案します。</p>
+              </div>
+              <div class="bg-stone-50 rounded-2xl p-3 border border-stone-100">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="w-5 h-5 rounded-full bg-orange-500 text-white text-[11px] font-bold flex items-center justify-center">2</span>
+                  <span class="text-xs font-bold text-stone-800">「これ登録して」→ 枠をコピー</span>
+                </div>
+                <p class="text-[11px] text-stone-600 leading-relaxed">美味しかったら<strong>「これ登録して」</strong>と一言。出てきたコードブロック右上の<strong>「コピー」</strong>を1タップ！</p>
+              </div>
+              <div class="bg-stone-50 rounded-2xl p-3 border border-stone-100">
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center">3</span>
+                  <span class="text-xs font-bold text-stone-800">下のボタンで1タップ保存</span>
+                </div>
+                <p class="text-[11px] text-stone-600 leading-relaxed">料理名・材料・手順・絵文字までズレなく自動整理され、3秒でGoogleドライブへ保存されます！</p>
+              </div>
+            </div>
+
+            <button type="button" onclick="quickImportFromClipboard()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-sm font-bold shadow-md active:scale-[0.99] transition">
               📋 クリップボードから1タップで自動整理して保存へ
             </button>
 
-            <textarea
-              id="paste-textarea"
-              rows="5"
-              placeholder="自動貼り付けが使えないブラウザの場合は、ここに長押しで貼り付けて下のボタンを押してください..."
-              class="w-full p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
-            ></textarea>
+            <div class="space-y-2">
+              <textarea
+                id="paste-textarea"
+                rows="5"
+                oninput="updateInlinePastePreview()"
+                onpaste="setTimeout(updateInlinePastePreview, 50)"
+                placeholder="iPhone等で自動読取が出ない場合は、ここに長押し→「ペースト」してください（貼った瞬間に自動で解析します）..."
+                class="w-full p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
+              ></textarea>
+              <div id="paste-live-preview" class="hidden px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between gap-2"></div>
+            </div>
 
             <div class="flex items-center gap-2">
               <button type="button" onclick="openSaveModal(null, true)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
                 ゼロから手入力
               </button>
               <button type="button" onclick="parseAndOpenSaveModal()" class="flex-1 px-5 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-sm font-bold shadow-sm active:scale-95 transition">
-                ✨ 貼り付けた文章を整理して保存へ
+                ✨ 貼り付けた内容を整理して保存へ
+              </button>
+            </div>
+          </div>
+
+          <!-- 専用スキル設定カード（v4.0） -->
+          <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="text-xs">
+                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v4.0・2段階出力対応）</p>
+                <p class="text-stone-600 leading-relaxed">ご夫婦それぞれの Gemini「スキル」に貼り付けてお使いください。普段は読みやすく、登録時だけコピペ専用コードブロックを出力します。</p>
+              </div>
+              <button type="button" onclick="copySkillPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
+                📋 最新スキルプロンプトをコピー
+              </button>
+            </div>
+
+            <details class="bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden">
+              <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none">▾ プロンプト全文を確認する</summary>
+              <pre id="skill-prompt-preview" class="px-3.5 pb-3.5 pt-2 text-[11px] leading-relaxed text-stone-700 whitespace-pre-wrap break-words border-t border-stone-200 font-mono max-h-64 overflow-y-auto"></pre>
+            </details>
+          </div>
+
+          <!-- サブ：Googleドライブ「レシピ集」からの取り込みルート（従来パス維持） -->
+          <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <div class="flex items-start gap-2.5">
+              <span class="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 text-lg">📁</span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">従来ルート併用OK</span>
+                  <h3 class="text-sm font-bold text-stone-800">Googleドライブ「レシピ集」フォルダからの取り込み</h3>
+                </div>
+                <p class="text-xs text-stone-500 mt-1 leading-relaxed">共有フォルダ「レシピ集」に保存された Googleドキュメントやテキスト（新コードブロック形式・旧形式どちらも対応）を取り込むルートもそのまま使えます。</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="syncFromDrive(true, false)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+                ↻ 今すぐドライブから取り込む
+              </button>
+              <button type="button" onclick="openSettingsModal()" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
+                ⚙️ フォルダ設定を開く
+              </button>
+              <button type="button" onclick="openManual()" class="ml-auto text-xs font-bold text-orange-600 underline py-1">
+                📖 使い方マニュアル →
               </button>
             </div>
           </div>
@@ -357,14 +388,18 @@
             <span id="save-parsed-badge" class="text-[11px] font-bold text-emerald-700"></span>
           </summary>
           <div class="px-4 pb-4 pt-2 space-y-3 border-t border-stone-200">
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-3 gap-2.5">
               <div>
                 <label class="block text-[11px] font-bold text-stone-500 mb-1">人数</label>
                 <input id="save-servings" type="text" placeholder="2人分" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
               </div>
               <div>
+                <label class="block text-[11px] font-bold text-stone-500 mb-1">絵文字</label>
+                <input id="save-emoji" type="text" placeholder="🍳" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs text-center" />
+              </div>
+              <div>
                 <label class="block text-[11px] font-bold text-stone-500 mb-1">タグ（カンマ区切り）</label>
-                <input id="save-tags" type="text" placeholder="豚バラ, キャベツ, 時短" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
+                <input id="save-tags" type="text" placeholder="豚バラ, 時短" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
               </div>
             </div>
             <div>
@@ -462,8 +497,9 @@
           </div>
 
           <div class="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 pb-6 safe-pb">
-            <div class="flex items-center gap-2">
-              <button type="button" onclick="openEditFromDetail()" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 内容を編集</button>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openEditFromDetail()" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 編集</button>
+              <button type="button" onclick="copyCurrentRecipeAsCodeBlock()" class="px-3.5 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold active:scale-95">📋 コピー</button>
               <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">📄 元のDoc</a>
             </div>
             <button type="button" onclick="requestDeleteRecipe()" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold active:scale-95">🗑️ 削除</button>
@@ -548,7 +584,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v3.1（コピー自動整理パーサー強化版）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v4.0（2段階コードブロック即登録＋ドライブ共有対応）</p>
       </div>
     </div>
   </div>
@@ -578,6 +614,34 @@
       </div>
       <div class="flex-1 min-h-0 bg-[#ece7df]">
         <iframe id="manual-iframe" src="" title="おいしかったレシピ帳 取扱説明書" class="w-full h-full border-0"></iframe>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル5：クイック貼り付けモーダル（Safari等フォールバック兼用） ==================== -->
+  <div id="paste-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'paste-modal')">
+    <div class="modal-sheet bg-white w-full md:max-w-lg max-h-[88vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-base font-bold text-stone-800">📋 コードブロックを貼り付けて即登録</h3>
+          <p class="text-[11px] text-stone-500">Geminiのコードブロック右上の「コピー」→ 下の枠へ貼り付け</p>
+        </div>
+        <button type="button" onclick="closeModal('paste-modal')" class="w-9 h-9 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center font-bold">✕</button>
+      </div>
+      <div class="overflow-y-auto px-5 py-4 space-y-3">
+        <textarea
+          id="quick-paste-textarea"
+          rows="7"
+          oninput="updateQuickPastePreview()"
+          onpaste="handleQuickPasteEvent()"
+          placeholder="ここに長押しして「ペースト」してください（貼り付けた瞬間に自動で整理されます）..."
+          class="w-full p-3.5 rounded-2xl bg-stone-50 border border-stone-200 text-xs font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white"
+        ></textarea>
+        <div id="quick-paste-preview" class="hidden px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800"></div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-stone-100 bg-white flex items-center gap-2 shrink-0 safe-pb">
+        <button type="button" onclick="closeModal('paste-modal')" class="px-4 py-3 rounded-2xl bg-stone-100 text-stone-600 text-xs font-bold active:scale-95">閉じる</button>
+        <button type="button" onclick="submitQuickPasteModal()" class="flex-1 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md active:scale-95 transition">✨ 自動整理して保存確認へ</button>
       </div>
     </div>
   </div>
@@ -622,45 +686,52 @@
       'スイーツ': 'from-pink-200 via-rose-100 to-amber-100'
     };
 
-    const SKILL_PROMPT_TEXT = `あなたは家族専用の「レシピ作成、レシピ登録」アシスタントです。
-ユーザーの毎日の料理づくりを助け、美味しかったレシピをそのままレシピ帳へ自動登録できる形式にまとめる役割を担います。
-また、ユーザーとの過去のやり取りから好みを類推し、好みに合ったレシピを提示します。
+    const SKILL_PROMPT_TEXT = `あなたは家族専用の「レシピ作成・レシピ登録」アシスタントです。
+毎日の料理づくりを助け、ユーザーとの過去のやり取りから好み（味付け・食材・調理時間の傾向など）を類推して、好みに合ったレシピを提案します。
 
 ## 対応できる3つの依頼パターン
 1. 食材・気分からレシピ提案
 2. クックパッド・WebレシピのURLや文章を読み込んで整理
 3. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
 
-## 会話の進め方
-- 普段の相談中は親しみやすく簡潔に日本語で応答する。
-- 「登録して」「レシピ帳用にまとめて」「美味しかった！保存用にして」と言われたら、必ず下記の【登録用フォーマット】を厳守して出力する（料理画像の生成は不要）。
-- 出力後、「この回答をコピーしてレシピ帳アプリの『📋 コピーから即登録』を押すと3秒で登録できます！（Googleドライブの『レシピ集』へ保存してもOKです）」と一言添える。
+## 会話の進め方（2段階モード・厳守）
 
-## 【登録用フォーマット】（厳守）
-※1行目は必ず # [レシピ帳] 料理名 で始めること。
-※カテゴリは 主菜 / 副菜 / 汁物 / ご飯・麺 / スイーツ のいずれか1つ。
+### 【普段の会話・提案モード】
+- レシピの相談・提案・アレンジ・URLや写真の整理をするときは、人間がスマホで読みやすく料理しやすい自然な形式で分かりやすく回答する（料理名、ひとこと紹介、目安時間・人数、材料、作り方、コツなど）。
+- この段階では登録用のコードブロックは出力しない。
+- 回答の最後に、さりげなく「作ってみて美味しかったら『これ登録して』と言ってくださいね！」と添える。
 
+### 【レシピ帳への登録モード】
+- ユーザーから「これ登録して」「登録して」「レシピ帳用に」「美味しかった！保存して」など登録の指示があったら、クリップボードからアプリへ1タップでコピペできる下記のコードブロック形式（\`\`\`text 〜 \`\`\`）で出力する（料理画像の生成は不要）。
+- コードブロックの中身は【登録用フォーマット】を厳守し、太字（**）や余計な絵文字見出し・表（| --- |）は混ぜない。
+- 会話中に感想や変更点（例：「星5」「黒胡椒多めが最高」「出典はチラシ」など）があれば、評価・メモ・出典・分量に反映する。
+- コードブロックの外に「上の枠の右上『コピー』を押して、レシピ帳アプリの『📋 コピーから即登録』をタップすると3秒で登録できます！（そのままGoogleドライブの『レシピ集』へ保存してもOKです）」と短く添える。
+
+## 【登録用フォーマット】（必ず \`\`\`text のコードブロック1つに収める）
+※1行目は必ず \`# [レシピ帳] 料理名\` にする。
+※カテゴリは \`主菜\` / \`副菜\` / \`汁物\` / \`ご飯・麺\` / \`スイーツ\` のいずれか1つ。
+※材料は必ず \`- 食材名 | 分量\` の形式で1行1品にする。
+※手順は必ず \`1. \` から始まる番号リストにする。
+
+\`\`\`text
 # [レシピ帳] （料理名）
+カテゴリ: （主菜 / 副菜 / 汁物 / ご飯・麺 / スイーツ）
+調理時間: （例: 15分）
+人数: （例: 2人分）
+絵文字: （料理に合う絵文字1つ 例: 🍳）
+評価: （1〜5の半角数字。指定がなければ 5）
+タグ: （カンマ区切りで3〜5個）
+出典: （Gemini / クックパッド / チラシ / 料理本 など）
+メモ: （感想・コツ・次回の改善ポイント。1行で簡潔に）
 
-- カテゴリ: （主菜 / 副菜 / 汁物 / ご飯・麺 / スイーツ）
-- 調理時間: （例: 15分）
-- 人数: （例: 2人分）
-- 絵文字: （例: 🍳）
-- 評価: （1〜5の半角数字。指定がなければ 5）
-- タグ: （カンマ区切りで3〜5個）
-- 出典: （Gemini / クックパッド / チラシ / 料理本 など）
-- メモ: （感想や次回の改善ポイント）
+[材料]
+- （食材名） | （分量）
+- （食材名） | （分量）
 
-## 材料
-
-| 材料 | 分量 |
-| --- | --- |
-| （食材名） | （分量） |
-
-## 作り方
-
+[作り方]
 1. （手順1）
-2. （手順2）`;
+2. （手順2）
+\`\`\``;
 
     const INITIAL_DEMO_RECIPES = [
       {
@@ -781,6 +852,9 @@
     };
 
     function initApp() {
+      const promptPrev = document.getElementById('skill-prompt-preview');
+      if (promptPrev) promptPrev.textContent = SKILL_PROMPT_TEXT;
+
       state.gasUrl = safeStorageGet(STORAGE_KEYS.GAS_URL) || DEFAULT_GAS_URL;
       state.passcode = safeStorageGet(STORAGE_KEYS.PASSCODE) || '';
       state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || '';
@@ -918,7 +992,7 @@
         if (Array.isArray(data.syncErrors) && data.syncErrors.length > 0) {
           const hasAuthErr = data.syncErrors.some(e => String(e).includes('DocumentApp') || String(e).includes('権限'));
           errDetail.textContent = hasAuthErr
-            ? 'Googleドキュメントの読み取り権限が未許可です。GASエディタで「setupInitialConfig」を1回実行して権限を許可してから、再度「同期」を押してください。'
+            ? 'Googleドキュメントの読み取り権限が未許可です。GASエディタで「testManualSync」を1回実行して権限を許可してから、再度「同期」を押してください。'
             : data.syncErrors.join(' / ');
           errBanner.classList.remove('hidden');
         } else if (errBanner) {
@@ -1165,33 +1239,114 @@
     }
 
     function insertSamplePasteText() {
-      document.getElementById('paste-textarea').value = `# [レシピ帳] レンジで簡単！とろとろなすの香味ポン酢
+      const ta = document.getElementById('paste-textarea');
+      ta.value = `# [レシピ帳] レンジで簡単！とろとろなすの香味ポン酢
+カテゴリ: 副菜
+調理時間: 10分
+人数: 2人分
+絵文字: 🍆
+評価: 5
+タグ: なす, レンジ, 時短, さっぱり
+出典: クックパッド
+メモ: 冷蔵庫で冷やしても美味しい！生姜を少し足すとさらに風味アップ。
 
-- カテゴリ: 副菜
-- 調理時間: 10分
-- 人数: 2人分
-- 絵文字: 🍆
-- 評価: 5
-- タグ: なす, レンジ, 時短, さっぱり
-- 出典: クックパッド
-- 登録者: 嫁
-- メモ: 冷蔵庫で冷やしても美味しい！生姜を少し足すとさらに風味アップ。
+[材料]
+- なす | 3本
+- ごま油 | 大さじ1
+- ポン酢しょうゆ | 大さじ2
+- 刻みねぎ・白いりごま | 適量
 
-## 材料
-
-| 材料 | 分量 |
-| --- | --- |
-| なす | 3本 |
-| ごま油 | 大さじ1 |
-| ポン酢しょうゆ | 大さじ2 |
-| 刻みねぎ・白いりごま | 適量 |
-
-## 作り方
-
+[作り方]
 1. なすはヘタを取って縦半分に切り、皮目に斜めの切り込みを入れて食べやすい大きさに切る。
 2. 耐熱ボウルになすを入れ、ごま油を絡めてふんわりラップをし、600Wの電子レンジで4分加熱する。
 3. 熱いうちにポン酢を回しかけ、ねぎと白いりごまを散らして完成！`;
-      showToast('サンプル文章を入れました！', 'info');
+      updateInlinePastePreview();
+      showToast('v4.0コードブロック形式のサンプルを入力しました！', 'info');
+    }
+
+    function formatLivePreviewHtml(parsed) {
+      const ingCount = (parsed.ingredients || []).length;
+      const stepCount = (parsed.steps || []).length;
+      if (ingCount === 0 && stepCount === 0) {
+        return `<span class="text-amber-700 font-bold">⚠️ レシピの材料・手順がまだ検出されていません（Geminiの「これ登録して」コードブロックを貼り付けてください）</span>`;
+      }
+      const badge = parsed.parsedFormat === 'codeblock'
+        ? 'コードブロック認識 ✓'
+        : (parsed.parsedFormat === 'json' ? 'JSON認識 ✓' : '自動整理 ✓');
+      return `<div class="flex items-center justify-between gap-2 flex-wrap w-full">
+        <span class="font-bold text-emerald-800 truncate">${escapeHtml(parsed.emoji || '🍳')} ${escapeHtml(parsed.title)}</span>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold shrink-0">${badge}（材料${ingCount}品・手順${stepCount}件）</span>
+      </div>`;
+    }
+
+    function updateInlinePastePreview() {
+      const ta = document.getElementById('paste-textarea');
+      const box = document.getElementById('paste-live-preview');
+      if (!ta || !box) return;
+      const raw = ta.value.trim();
+      if (!raw) { box.classList.add('hidden'); return; }
+      const parsed = parseRecipeTextLocally(raw);
+      box.innerHTML = formatLivePreviewHtml(parsed);
+      const ok = (parsed.ingredients || []).length > 0 || (parsed.steps || []).length > 0;
+      box.className = ok
+        ? 'px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2'
+        : 'px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs';
+      box.classList.remove('hidden');
+    }
+
+    function openQuickPasteModal(initialText) {
+      const ta = document.getElementById('quick-paste-textarea');
+      const prev = document.getElementById('quick-paste-preview');
+      if (ta) ta.value = initialText || '';
+      if (prev) prev.classList.add('hidden');
+      openModal('paste-modal');
+      if (initialText) updateQuickPastePreview();
+      setTimeout(() => { if (ta) ta.focus(); }, 120);
+    }
+
+    function updateQuickPastePreview() {
+      const ta = document.getElementById('quick-paste-textarea');
+      const box = document.getElementById('quick-paste-preview');
+      if (!ta || !box) return;
+      const raw = ta.value.trim();
+      if (!raw) { box.classList.add('hidden'); return; }
+      const parsed = parseRecipeTextLocally(raw);
+      box.innerHTML = formatLivePreviewHtml(parsed);
+      const ok = (parsed.ingredients || []).length > 0 || (parsed.steps || []).length > 0;
+      box.className = ok
+        ? 'px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-2'
+        : 'px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs';
+      box.classList.remove('hidden');
+    }
+
+    function handleQuickPasteEvent() {
+      setTimeout(() => {
+        updateQuickPastePreview();
+        const ta = document.getElementById('quick-paste-textarea');
+        const raw = ta ? ta.value.trim() : '';
+        if (!raw) return;
+        const parsed = parseRecipeTextLocally(raw);
+        if ((parsed.parsedFormat === 'codeblock' || parsed.parsedFormat === 'json') && parsed.ingredients.length > 0 && parsed.steps.length > 0) {
+          document.getElementById('paste-textarea').value = raw;
+          closeModal('paste-modal');
+          openSaveModal(parsed, true);
+          showToast('コードブロックを自動認識しました！内容を確認して保存してください', 'success');
+        }
+      }, 60);
+    }
+
+    function submitQuickPasteModal() {
+      const ta = document.getElementById('quick-paste-textarea');
+      const raw = ta ? ta.value.trim() : '';
+      if (!raw) {
+        showToast('枠を長押ししてレシピを貼り付けてください', 'info');
+        return;
+      }
+      document.getElementById('paste-textarea').value = raw;
+      updateInlinePastePreview();
+      const parsed = parseRecipeTextLocally(raw);
+      closeModal('paste-modal');
+      openSaveModal(parsed, true);
     }
 
     async function quickImportFromClipboard() {
@@ -1201,19 +1356,30 @@
         }
         const text = (await navigator.clipboard.readText()).trim();
         if (!text) {
-          showToast('クリップボードが空です。Geminiでレシピをコピーしてから押してください', 'info');
+          openQuickPasteModal('');
+          showToast('クリップボードが空でした。Geminiのコードブロックをコピーして貼り付けてください', 'info');
+          return;
+        }
+        const parsed = parseRecipeTextLocally(text);
+        const hasBody = (parsed.ingredients && parsed.ingredients.length > 0) || (parsed.steps && parsed.steps.length > 0);
+        if (!hasBody) {
+          openQuickPasteModal(text);
+          showToast('コピー内容を確認するか、Geminiのコードブロックを貼り付けてください', 'info');
           return;
         }
         document.getElementById('paste-textarea').value = text;
-        const parsed = parseRecipeTextLocally(text);
+        updateInlinePastePreview();
         openSaveModal(parsed, true);
-        showToast('コピーしたレシピを自動整理しました！内容を見て保存してください', 'success');
+        showToast(
+          parsed.parsedFormat === 'codeblock'
+            ? 'コードブロックを100%自動整理しました！内容を見て保存してください'
+            : 'コピーしたレシピを自動整理しました！内容を見て保存してください',
+          'success'
+        );
       } catch (err) {
-        // Safari等でクリップボード自動読取が拒否された場合は登録タブの貼り付け欄へ誘導
-        switchTab('guide');
-        const ta = document.getElementById('paste-textarea');
-        if (ta) ta.focus();
-        showToast('下の枠を長押しして「ペースト」し、整理ボタンを押してください', 'info');
+        // Safari等でクリップボード自動読取が拒否された場合はその場で貼り付けモーダルを開く
+        openQuickPasteModal('');
+        showToast('下の枠を長押しして「ペースト」してください（自動で整理されます）', 'info');
       }
     }
 
@@ -1237,24 +1403,86 @@
         .trim();
     }
 
-    function parseRecipeTextLocally(rawText) {
-      const rawLines = String(rawText || '')
-        .replace(/\r\n/g, '\n')
-        .replace(/\r/g, '\n')
-        .split('\n');
+    function extractCodeBlockIfPresent(rawText) {
+      const text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+      const matches = [];
+      const re = /```(?:[a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        const inner = m[1].trim();
+        if (inner) matches.push(inner);
+      }
+      if (matches.length === 0) return { text, fromFence: false };
+      // [レシピ帳]・[材料]・材料・JSONのいずれかを含むブロックを最優先
+      const best = matches.find(b => /\[レシピ帳\]|【レシピ帳】|\[材料\]|\[作り方\]|"ingredients"|材料/.test(b)) || matches[0];
+      return { text: best, fromFence: true };
+    }
 
+    function tryParseJsonRecipe(text) {
+      const t = String(text || '').trim();
+      if (!t.startsWith('{') || !t.endsWith('}')) return null;
+      try {
+        const obj = JSON.parse(t);
+        if (!obj || typeof obj !== 'object') return null;
+        const ings = Array.isArray(obj.ingredients)
+          ? obj.ingredients.map(i => typeof i === 'string' ? { name: i, amount: '適量' } : { name: String(i.name || i.材料 || '').trim(), amount: String(i.amount || i.分量 || '適量').trim() }).filter(i => i.name)
+          : [];
+        const steps = Array.isArray(obj.steps)
+          ? obj.steps.map(s => String(s || '').trim()).filter(Boolean)
+          : [];
+        if (!obj.title && ings.length === 0 && steps.length === 0) return null;
+        const category = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'].includes(obj.category)
+          ? obj.category
+          : guessCategoryLocal(obj.title || '');
+        const tags = Array.isArray(obj.tags)
+          ? obj.tags.map(String).filter(Boolean)
+          : String(obj.tags || '').split(/[、,，\s#＃]+/).filter(Boolean);
+        return {
+          title: String(obj.title || '無題のレシピ').replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/, '').trim(),
+          category,
+          cookTime: String(obj.cookTime || obj.調理時間 || '15分').trim(),
+          servings: String(obj.servings || obj.人数 || '2人分').trim(),
+          emoji: String(obj.emoji || obj.絵文字 || guessEmojiLocal(category)).trim(),
+          rating: Math.min(5, Math.max(1, Number(obj.rating || obj.評価 || 5) || 5)),
+          tags,
+          source: String(obj.source || obj.出典 || 'Gemini').trim(),
+          author: '',
+          memo: String(obj.memo || obj.メモ || '').trim(),
+          ingredients: ings,
+          steps,
+          parsedFormat: 'json'
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function parseRecipeTextLocally(rawText) {
+      // 0. 回答全体コピーにコードブロックが含まれている場合はコードブロック内を優先抽出
+      const extracted = extractCodeBlockIfPresent(rawText);
+      const targetText = extracted.text;
+
+      // 1. JSON形式ならそのまま構造化パース
+      const jsonParsed = tryParseJsonRecipe(targetText);
+      if (jsonParsed) return jsonParsed;
+
+      const rawLines = targetText.split('\n');
       const lines = [];
       for (const rl of rawLines) {
         const trimmed = rl.trim();
         if (!trimmed) continue;
-        // コードブロック境界行（```markdown 等）をスキップ
         if (/^```/.test(trimmed)) continue;
         lines.push(rl.replace(/^\s+|\s+$/g, ''));
       }
 
+      const isCodeBlockSchema = extracted.fromFence
+        || (/^\[材料\]$/m.test(targetText) && /^\[作り方\]$/m.test(targetText))
+        || (/^#\s*\[レシピ帳\]/m.test(targetText) && /^-\s+.+\s*\|\s*.+$/m.test(targetText));
+
       const result = {
         title: '', category: '', cookTime: '15分', servings: '2人分', emoji: '',
-        rating: 5, tags: [], source: 'Gemini', author: '', memo: '', ingredients: [], steps: []
+        rating: 5, tags: [], source: 'Gemini', author: '', memo: '', ingredients: [], steps: [],
+        parsedFormat: isCodeBlockSchema ? 'codeblock' : 'general'
       };
 
       // 先に [レシピ帳] / 【レシピ帳】 付き行があれば最優先でタイトルに確定（挨拶文を誤採用しない）
@@ -1300,7 +1528,16 @@
         const c = stripMdInline(line.replace(/^[-・*•●○▪︎▫︎◆◇■□]\s*/, ''));
         if (!c || /^(材料|食材|分量|量)$/.test(c)) return;
 
-        // 「材料: 分量」「材料：分量」「材料…分量」「材料 - 分量」
+        // v4.0 コードブロック標準形式：「- 食材名 | 分量」または「食材名 | 分量」
+        if (c.includes('|') || c.includes('｜')) {
+          const cols = c.split(/[|｜]/).map(s => stripMdInline(s)).filter(Boolean);
+          if (cols.length >= 2 && !/^(材料|食材|品目)$/.test(cols[0])) {
+            result.ingredients.push({ name: cols[0], amount: cols.slice(1).join(' ') });
+            return;
+          }
+        }
+
+        // 「材料: 分量」「材料：分量」「材料…分量」
         const mColon = c.match(/^(.+?)\s*[:：…]\s*(.+)$/);
         if (mColon) {
           result.ingredients.push({ name: stripMdInline(mColon[1]), amount: stripMdInline(mColon[2]) });
@@ -1475,6 +1712,8 @@
       document.getElementById('save-category').value = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'].includes(r.category) ? r.category : '主菜';
       document.getElementById('save-cookTime').value = r.cookTime || '15分';
       document.getElementById('save-servings').value = r.servings || '2人分';
+      const emojiEl = document.getElementById('save-emoji');
+      if (emojiEl) emojiEl.value = r.emoji || guessEmojiLocal(document.getElementById('save-category').value);
       document.getElementById('save-source').value = r.source || 'Gemini';
       document.getElementById('save-memo').value = r.memo || '';
       document.getElementById('save-tags').value = (r.tags || []).join(', ');
@@ -1495,7 +1734,8 @@
       const badge = document.getElementById('save-parsed-badge');
       if (badge) {
         if (ingCount > 0 || stepCount > 0) {
-          badge.textContent = `材料${ingCount}品・手順${stepCount}件 ✓`;
+          const prefix = r.parsedFormat === 'codeblock' ? 'コードブロック ' : (r.parsedFormat === 'json' ? 'JSON ' : '');
+          badge.textContent = `${prefix}材料${ingCount}品・手順${stepCount}件 ✓`;
           badge.className = 'text-[11px] font-bold text-emerald-700';
         } else {
           badge.textContent = recipeData ? '⚠️ 材料・手順を確認してください' : '';
@@ -1561,12 +1801,15 @@
       const today = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
       const existing = state.editingRecipeId ? state.recipes.find(r => r.id === state.editingRecipeId) : null;
 
+      const emojiInput = document.getElementById('save-emoji');
+      const emojiVal = (emojiInput && emojiInput.value.trim()) || (existing && existing.emoji) || guessEmojiLocal(category);
+
       const payloadRecipe = {
         id: existing ? existing.id : ('r-' + Date.now()),
         title, category,
         cookTime: document.getElementById('save-cookTime').value.trim() || '15分',
         servings: document.getElementById('save-servings').value.trim() || '2人分',
-        emoji: (existing && existing.emoji) || guessEmojiLocal(category),
+        emoji: emojiVal,
         tags, ingredients, steps,
         rating: state.saveRating,
         isFavorite: existing ? existing.isFavorite : false,
@@ -1599,6 +1842,8 @@
         }
 
         document.getElementById('paste-textarea').value = '';
+        const pastePrev = document.getElementById('paste-live-preview');
+        if (pastePrev) pastePrev.classList.add('hidden');
         state.pastePhotoDataUrl = '';
 
         closeModal('save-modal');
@@ -1811,6 +2056,40 @@
     function openEditFromDetail() {
       const r = state.recipes.find(item => item.id === state.detailRecipeId);
       if (r) openSaveModal(r, false);
+    }
+
+    async function copyCurrentRecipeAsCodeBlock() {
+      const r = state.recipes.find(item => item.id === state.detailRecipeId);
+      if (!r) return;
+      const lines = [
+        `# [レシピ帳] ${r.title}`,
+        `カテゴリ: ${r.category || '主菜'}`,
+        `調理時間: ${r.cookTime || '15分'}`,
+        `人数: ${r.servings || '2人分'}`,
+        `絵文字: ${r.emoji || guessEmojiLocal(r.category)}`,
+        `評価: ${r.rating || 5}`,
+        `タグ: ${(r.tags || []).join(', ')}`,
+        `出典: ${r.source || 'Gemini'}`,
+        `メモ: ${(r.memo || '').replace(/\n+/g, ' ')}`,
+        '',
+        '[材料]',
+        ...(r.ingredients || []).map(i => `- ${i.name} | ${i.amount || '適量'}`),
+        '',
+        '[作り方]',
+        ...(r.steps || []).map((s, idx) => `${idx + 1}. ${s}`)
+      ];
+      const text = lines.join('\n');
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('レシピをコードブロック形式でコピーしました！', 'success');
     }
 
     function requestDeleteRecipe() {
@@ -2058,7 +2337,7 @@
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        ['confirm-modal', 'manual-modal', 'settings-modal', 'save-modal', 'detail-modal'].forEach(id => {
+        ['confirm-modal', 'manual-modal', 'paste-modal', 'settings-modal', 'save-modal', 'detail-modal'].forEach(id => {
           const el = document.getElementById(id);
           if (el && !el.classList.contains('hidden')) closeModal(id);
         });
