@@ -8,12 +8,15 @@
  *      - <レシピタイトル>（Googleドキュメント：人間が読みやすく、Geminiスキルからも直接参照して好み学習に活用）
  *      - recipe.json（アプリ管理用の構造化JSON）
  *      - （任意）実物写真ファイル
- * 3. 「レシピ集 / _index.json」に高速一覧キャッシュを保持し、何百件増えても爆速読み込み
+ * 3. 高速一覧キャッシュ（_index.json）は「レシピ集」の外（システム専用キャッシュフォルダ）へ分離し、
+ *    共有フォルダ「レシピ集」の中身を「料理名フォルダのみ」の美しい状態に保つ
  * 4. 簡易パスコード（合言葉）認証（スクリプトプロパティ: APP_PASSCODE）
  */
 
 const DEFAULT_ROOT_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1'; // 共有「レシピ集」フォルダ
 const LEGACY_DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
+const SYSTEM_CACHE_FOLDER_NAME = 'おいしかったレシピ帳_システムキャッシュ';
+const SYSTEM_CACHE_FOLDER_ID_PROP = 'SYSTEM_CACHE_FOLDER_ID';
 const ROOT_FOLDER_ID_PROP = 'ROOT_FOLDER_ID';
 const RECIPE_JSON_FILENAME = 'recipe.json';
 const INDEX_CACHE_FILENAME = '_index.json';
@@ -283,34 +286,101 @@ function findRecipeFolderById_(rootFolder, recipeId, hintFolderId) {
 }
 
 // ============================================================
-// 一覧取得 & 高速インデックス (_index.json)
+// 一覧取得 & 高速インデックス（システム専用キャッシュへ分離）
 // ============================================================
+
+function getSystemCacheFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const savedId = props.getProperty(SYSTEM_CACHE_FOLDER_ID_PROP);
+  if (savedId) {
+    try {
+      const f = DriveApp.getFolderById(savedId);
+      if (!f.isTrashed()) return f;
+    } catch (err) {
+      // recreate below
+    }
+  }
+  const it = DriveApp.getFoldersByName(SYSTEM_CACHE_FOLDER_NAME);
+  let folder = null;
+  while (it.hasNext()) {
+    const cand = it.next();
+    if (!cand.isTrashed()) {
+      folder = cand;
+      break;
+    }
+  }
+  if (!folder) {
+    folder = DriveApp.createFolder(SYSTEM_CACHE_FOLDER_NAME);
+  }
+  props.setProperty(SYSTEM_CACHE_FOLDER_ID_PROP, folder.getId());
+  return folder;
+}
+
+function getIndexCacheFilename_(rootFolder) {
+  return '_index_' + rootFolder.getId() + '.json';
+}
+
+/**
+ * 共有フォルダ「レシピ集」直下にはみ出していた旧 _index.json があれば自動でゴミ箱へ片付ける
+ */
+function cleanupStrayIndexInRoot_(rootFolder) {
+  try {
+    const it = rootFolder.getFilesByName(INDEX_CACHE_FILENAME);
+    let cleaned = 0;
+    while (it.hasNext()) {
+      const f = it.next();
+      if (!f.isTrashed()) {
+        f.setTrashed(true);
+        cleaned++;
+      }
+    }
+    return cleaned;
+  } catch (err) {
+    Logger.log('旧 _index.json 片付けスキップ: ' + err.message);
+    return 0;
+  }
+}
+
+function hasAnyRecipeSubfolder_(rootFolder) {
+  const folders = rootFolder.getFolders();
+  while (folders.hasNext()) {
+    const sub = folders.next();
+    if (!sub.isTrashed() && findFileInFolder_(sub, RECIPE_JSON_FILENAME)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function buildListResponse_(forceRebuild) {
   const rootFolder = getRootFolder_();
+  const cleanedStrayIndex = cleanupStrayIndexInRoot_(rootFolder);
   let migratedCount = 0;
 
-  // 初回v5.0移行チェック：レシピ集に _index.json がまだ無い場合、旧フォルダから1回だけ自動引き継ぎ
-  const hasIndex = Boolean(findFileInFolder_(rootFolder, INDEX_CACHE_FILENAME));
-  if (!hasIndex) {
+  // 初回v5.0移行チェック：システムキャッシュも料理名フォルダも未作成の初回のみ自動引き継ぎ
+  const cacheFolder = getSystemCacheFolder_();
+  const hasIndex = Boolean(findFileInFolder_(cacheFolder, getIndexCacheFilename_(rootFolder)));
+  if (!hasIndex && !hasAnyRecipeSubfolder_(rootFolder)) {
     migratedCount = migrateFromLegacyFolder_(rootFolder);
   }
 
   const recipes = loadAllRecipes_(rootFolder, forceRebuild || migratedCount > 0);
   return {
     status: 'ok',
-    version: '5.0',
+    version: '5.3',
     folderId: rootFolder.getId(),
     folderName: rootFolder.getName(),
     folderUrl: rootFolder.getUrl(),
     migratedCount: migratedCount,
+    cleanedStrayIndex: cleanedStrayIndex,
     recipes: recipes
   };
 }
 
 function loadAllRecipes_(rootFolder, forceRebuild) {
   if (!forceRebuild) {
-    const indexFile = findFileInFolder_(rootFolder, INDEX_CACHE_FILENAME);
+    const cacheFolder = getSystemCacheFolder_();
+    const indexFile = findFileInFolder_(cacheFolder, getIndexCacheFilename_(rootFolder));
     if (indexFile) {
       try {
         const cached = JSON.parse(indexFile.getBlob().getDataAsString('UTF-8'));
@@ -318,7 +388,7 @@ function loadAllRecipes_(rootFolder, forceRebuild) {
           return cached;
         }
       } catch (err) {
-        Logger.log('_index.json 読込失敗のため再構築します: ' + err.message);
+        Logger.log('システムキャッシュ読込失敗のため再構築します: ' + err.message);
       }
     }
   }
@@ -365,14 +435,17 @@ function rebuildIndexCache_(rootFolder) {
 function saveIndexCache_(rootFolder, recipes) {
   try {
     const text = JSON.stringify(recipes);
-    const indexFile = findFileInFolder_(rootFolder, INDEX_CACHE_FILENAME);
+    const cacheFolder = getSystemCacheFolder_();
+    const filename = getIndexCacheFilename_(rootFolder);
+    const indexFile = findFileInFolder_(cacheFolder, filename);
     if (indexFile) {
       indexFile.setContent(text);
     } else {
-      rootFolder.createFile(INDEX_CACHE_FILENAME, text, MimeType.PLAIN_TEXT);
+      cacheFolder.createFile(filename, text, MimeType.PLAIN_TEXT);
     }
+    cleanupStrayIndexInRoot_(rootFolder);
   } catch (err) {
-    Logger.log('_index.json 保存エラー: ' + err.message);
+    Logger.log('システムキャッシュ保存エラー: ' + err.message);
   }
 }
 
