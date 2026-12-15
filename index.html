@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -11,9 +13,9 @@
   <title>おいしかったレシピ帳</title>
 
   <!-- PWA Manifest & iOS/Android PNG Icons -->
-  <link rel="manifest" href="./manifest.json?v=23" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
+  <link rel="manifest" href="./manifest.json?v=51" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=51" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=51" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
 
   <!-- Google Fonts: Noto Sans JP -->
@@ -99,7 +101,7 @@
 
       <!-- 右側 ステータス＆更新ボタン -->
       <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" id="header-sync-btn" onclick="syncFromDrive(true, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95 transition text-xs font-bold shadow-sm whitespace-nowrap" title="「レシピ集」フォルダの最新一覧を取得">
+        <button type="button" id="header-sync-btn" onclick="syncFromDrive(false, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95 transition text-xs font-bold shadow-sm whitespace-nowrap" title="共有フォルダ「レシピ集」の最新一覧を高速取得">
           <svg id="header-sync-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span>更新</span>
         </button>
@@ -528,21 +530,21 @@
       <div class="overflow-y-auto px-5 py-4 space-y-4 safe-pb">
         <div>
           <label class="block text-xs font-bold text-stone-600 mb-1">合言葉（パスコード） <span class="text-orange-500">*</span></label>
-          <input id="settings-passcode" type="password" placeholder="初期値: recipe2026" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:bg-white" />
-          <p class="text-[11px] text-stone-400 mt-1">初期値: <code class="bg-stone-100 px-1 rounded">recipe2026</code></p>
+          <input id="settings-passcode" type="password" placeholder="家族の合言葉を入力" autocomplete="current-password" class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:bg-white" />
+          <p class="text-[11px] text-stone-400 mt-1">設定済みの合言葉を入力してください（変更はGASのスクリプトプロパティから行えます）</p>
         </div>
 
-        <!-- 保存先フォルダ設定（既定：共有「レシピ集」） -->
-        <div id="root-folder-section" class="hidden bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5">
+        <!-- 保存先フォルダ設定（夫婦で共有している「レシピ集」URL 1枠のみ） -->
+        <div id="root-folder-section" class="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <p class="text-xs font-bold text-stone-800">📁 保存先Googleドライブフォルダ</p>
+            <p class="text-xs font-bold text-stone-800">📁 保存先：夫婦共有「レシピ集」フォルダ</p>
             <span id="root-folder-status" class="text-[10px] font-bold text-emerald-700 truncate">✓ レシピ集</span>
           </div>
-          <p class="text-[11px] text-stone-600 leading-relaxed">このフォルダの中に「料理名フォルダ」を作り、人間＆Gemini用Googleドキュメントとアプリ用JSONを自動保存します。</p>
-          <input id="settings-root-folder" type="text" placeholder="https://drive.google.com/drive/folders/..." class="w-full px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+          <p class="text-[11px] text-stone-600 leading-relaxed">このフォルダ配下に料理名フォルダを作成し、人間＆Gemini用Googleドキュメントとアプリ用JSONを保存します。</p>
+          <input id="settings-root-folder" type="url" placeholder="https://drive.google.com/drive/folders/..." class="w-full px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400" />
           <div class="flex items-center gap-2">
             <button type="button" id="save-root-folder-btn" onclick="saveRootFolderConfig()" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold active:scale-95 transition">
-              保存先フォルダを適用
+              保存先URLを変更・適用
             </button>
             <a id="settings-root-folder-link" href="https://drive.google.com/drive/folders/1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-700 text-xs font-bold whitespace-nowrap">
               開く ↗
@@ -551,16 +553,16 @@
         </div>
 
         <details class="bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden">
-          <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none">▾ 詳細設定（GAS URL・旧フォルダからのデータ移行）</summary>
+          <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none">▾ 詳細設定（GAS URL・キャッシュ再構築）</summary>
           <div class="px-3.5 pb-3.5 pt-2.5 space-y-3 border-t border-stone-200">
             <div>
               <label class="block text-[11px] font-bold text-stone-500 mb-1">接続先 GAS URL（設定済み）</label>
               <input id="settings-gas-url" type="url" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
             </div>
-            <div id="legacy-migrate-box" class="hidden pt-2 border-t border-stone-200">
-              <p class="text-[11px] text-stone-500 mb-2 leading-relaxed">旧フォルダ「おいしかったレシピ帳_データ」にレシピが残っている場合、現在の「レシピ集」へ料理名フォルダ＋Googleドキュメント形式で引き継ぎます。</p>
-              <button type="button" id="migrate-legacy-btn" onclick="runLegacyMigrationFromApp()" class="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
-                📦 旧フォルダから「レシピ集」へデータ移行する
+            <div id="rebuild-index-box" class="hidden pt-2 border-t border-stone-200">
+              <p class="text-[11px] text-stone-500 mb-2 leading-relaxed">Googleドライブ上で直接フォルダを削除・移動した場合のみ、下のボタンで一覧キャッシュを再構築してください。</p>
+              <button type="button" id="rebuild-index-btn" onclick="rebuildDriveIndexFromApp()" class="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
+                🔄 「レシピ集」一覧キャッシュを再構築する
               </button>
             </div>
           </div>
@@ -579,7 +581,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.0（レシピ集2形式保存・Gemini好み学習循環モデル）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.1（共有「レシピ集」一本化・超高速キャッシュ・合言葉非表示）</p>
       </div>
     </div>
   </div>
@@ -884,11 +886,11 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
           updateConnectionUI();
           renderAll();
         } else {
-          // キャッシュが無い初回だけ自動取得
+          // キャッシュが無い初回だけ高速取得（_index.json 1ファイル読込）
           state.recipes = [];
           updateConnectionUI();
           renderAll();
-          syncFromDrive(true, true);
+          syncFromDrive(false, true);
         }
         return;
       }
@@ -973,7 +975,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
     async function syncFromDrive(forceRebuild, isSilent) {
       if (!canConnectDrive()) {
         openSettingsModal();
-        showToast('合言葉（初期値: recipe2026）を入力して連携してください', 'info');
+        showToast('家族の合言葉を入力して連携してください', 'info');
         return;
       }
       if (state.isSyncing) return;
@@ -2293,28 +2295,23 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       document.getElementById('settings-passcode').value = state.passcode;
       document.getElementById('settings-disconnect-btn').classList.toggle('hidden', !state.isConnected);
 
-      const rootSec = document.getElementById('root-folder-section');
-      const migrateBox = document.getElementById('legacy-migrate-box');
-      if (state.isConnected) {
-        if (rootSec) rootSec.classList.remove('hidden');
-        if (migrateBox) migrateBox.classList.remove('hidden');
-        const urlInput = document.getElementById('settings-root-folder');
-        const statusEl = document.getElementById('root-folder-status');
-        const linkEl = document.getElementById('settings-root-folder-link');
-        const folderUrl = state.folderUrl || DEFAULT_ROOT_FOLDER_URL;
-        if (urlInput) urlInput.value = folderUrl;
-        if (statusEl) statusEl.textContent = `✓ ${state.folderName || 'レシピ集'}`;
-        if (linkEl) linkEl.href = folderUrl;
-      } else {
-        if (rootSec) rootSec.classList.add('hidden');
-        if (migrateBox) migrateBox.classList.add('hidden');
-      }
+      const urlInput = document.getElementById('settings-root-folder');
+      const statusEl = document.getElementById('root-folder-status');
+      const linkEl = document.getElementById('settings-root-folder-link');
+      const folderUrl = state.folderUrl || DEFAULT_ROOT_FOLDER_URL;
+      if (urlInput) urlInput.value = folderUrl;
+      if (statusEl) statusEl.textContent = state.isConnected ? `✓ ${state.folderName || 'レシピ集'}` : '共有フォルダ';
+      if (linkEl) linkEl.href = folderUrl;
+
+      const rebuildBox = document.getElementById('rebuild-index-box');
+      if (rebuildBox) rebuildBox.classList.toggle('hidden', !state.isConnected);
+
       openModal('settings-modal');
     }
 
     async function saveRootFolderConfig() {
       if (!state.isConnected) {
-        showToast('先に合言葉で連携してください', 'info');
+        showToast('先に合言葉を入力して接続してください', 'info');
         return;
       }
       const rootFolderUrl = document.getElementById('settings-root-folder').value.trim() || DEFAULT_ROOT_FOLDER_URL;
@@ -2333,36 +2330,28 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         updateGuideDriveLink();
         renderAll();
         openSettingsModal();
-        showToast(`保存先を「${state.folderName}」へ変更し、${state.recipes.length}件を読み込みました！`, 'success');
+        showToast(`保存先を「${state.folderName}」へ適用し、${state.recipes.length}件を読み込みました！`, 'success');
       } catch (err) {
         showToast(err.message || '保存先フォルダの変更に失敗しました', 'error');
       } finally {
         btn.disabled = false;
-        btn.textContent = '保存先フォルダを適用';
+        btn.textContent = '保存先URLを変更・適用';
       }
     }
 
-    async function runLegacyMigrationFromApp() {
+    async function rebuildDriveIndexFromApp() {
       if (!state.isConnected) {
-        showToast('先に合言葉で連携してください', 'info');
+        showToast('先に合言葉を入力して接続してください', 'info');
         return;
       }
-      const btn = document.getElementById('migrate-legacy-btn');
+      const btn = document.getElementById('rebuild-index-btn');
       btn.disabled = true;
-      btn.textContent = '移行中...';
+      btn.textContent = '再構築中...';
       try {
-        const data = await callGasPost({ action: 'migrateLegacy' });
-        if (data.status !== 'ok') throw new Error(data.message || 'データ移行に失敗しました');
-        state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
-        safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
-        renderAll();
-        const cnt = data.migratedCount || 0;
-        showToast(cnt > 0 ? `旧フォルダから ${cnt} 件を「${state.folderName || 'レシピ集'}」へ移行しました！` : '移行対象の未登録レシピはありませんでした（すべて移行済みです）', 'success');
-      } catch (err) {
-        showToast(err.message || 'データ移行に失敗しました', 'error');
+        await syncFromDrive(true, false);
       } finally {
         btn.disabled = false;
-        btn.textContent = '📦 旧フォルダから「レシピ集」へデータ移行する';
+        btn.textContent = '🔄 「レシピ集」一覧キャッシュを再構築する';
       }
     }
 
@@ -2375,7 +2364,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         return;
       }
       if (!passcode) {
-        showToast('合言葉（初期値: recipe2026）を入力してください', 'error');
+        showToast('家族の合言葉を入力してください', 'error');
         return;
       }
 
@@ -2388,7 +2377,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       btn.disabled = true;
       btn.textContent = '接続中...';
       try {
-        await syncFromDrive(true, false);
+        await syncFromDrive(false, false);
         if (state.isConnected) closeModal('settings-modal');
       } finally {
         btn.disabled = false;
