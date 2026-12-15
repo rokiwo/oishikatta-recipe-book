@@ -80,7 +80,7 @@
         </span>
         <div>
           <h1 class="text-base font-bold tracking-tight text-stone-800 leading-tight whitespace-nowrap">おいしかったレシピ帳</h1>
-          <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Geminiコードブロック即登録 × Googleドライブ</p>
+          <p class="text-[10px] text-stone-500 hidden sm:block leading-none mt-0.5">Gemini好み学習 × 「レシピ集」ドライブ</p>
         </div>
       </button>
 
@@ -97,11 +97,11 @@
         </button>
       </nav>
 
-      <!-- 右側 ステータス＆同期ボタン -->
+      <!-- 右側 ステータス＆更新ボタン -->
       <div class="flex items-center gap-1.5 shrink-0">
-        <button type="button" id="header-sync-btn" onclick="syncFromDrive(true, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95 transition text-xs font-bold shadow-sm whitespace-nowrap" title="Googleドライブから最新を取り込み">
+        <button type="button" id="header-sync-btn" onclick="syncFromDrive(true, false)" class="hidden items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95 transition text-xs font-bold shadow-sm whitespace-nowrap" title="「レシピ集」フォルダの最新一覧を取得">
           <svg id="header-sync-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-          <span>同期</span>
+          <span>更新</span>
         </button>
 
         <button type="button" id="drive-status-btn" onclick="openSettingsModal()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold transition active:scale-95 shadow-sm whitespace-nowrap">
@@ -122,17 +122,11 @@
         <div id="demo-banner" class="hidden bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
           <div class="text-xs leading-relaxed min-w-0">
             <p class="font-bold text-stone-800">お試しモード（端末内保存）で表示中</p>
-            <p class="text-stone-600">合言葉を入れるとGoogleドライブと連携し、夫婦のGeminiレシピが自動で届きます。</p>
+            <p class="text-stone-600">合言葉を入れると共有フォルダ「レシピ集」へ自動保存され、ご夫婦のGeminiスキルからも参照できるようになります。</p>
           </div>
           <button type="button" onclick="openSettingsModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm active:scale-95 transition">
             連携設定
           </button>
-        </div>
-
-        <!-- 同期エラー通知バナー -->
-        <div id="sync-error-banner" class="hidden bg-red-50 border border-red-200 rounded-2xl p-3.5 text-xs text-red-800 space-y-1">
-          <p class="font-bold">⚠️ 一部のGoogleドキュメントを取り込めませんでした</p>
-          <p id="sync-error-detail" class="text-[11px] leading-relaxed break-all"></p>
         </div>
 
           <!-- 検索バー（ひらがな・カタカナ・漢字・スペースAND検索対応） -->
@@ -181,7 +175,7 @@
           <div id="empty-state" class="hidden py-12 text-center bg-white rounded-3xl border border-stone-200 px-6">
             <div class="text-4xl mb-3">🍽️</div>
             <p class="font-bold text-stone-700 mb-1">まだレシピがありません</p>
-            <p class="text-xs text-stone-500 mb-4 leading-relaxed">Geminiで「これ登録して」→コードブロックをコピーして<strong>「📋 コピーから即登録」</strong>するか、Googleドライブ「レシピ集」から同期してください。</p>
+            <p class="text-xs text-stone-500 mb-4 leading-relaxed">Geminiのスキルで「これ登録して」→ コードブロックをコピーして<strong>「📋 コピーから即登録」</strong>すると、Googleドライブの<strong>「レシピ集 / 料理名 /」</strong>へ人間用Googleドキュメント＋アプリ用JSONが自動保存されます。</p>
             <div class="flex flex-wrap items-center justify-center gap-2">
               <button type="button" onclick="quickImportFromClipboard()" class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm">
                 📋 コピーから即登録
@@ -196,20 +190,20 @@
           </div>
         </section>
 
-        <!-- ===== 画面2：登録・Geminiスキル（2段階コードブロック即登録 + ドライブ併用） ===== -->
+        <!-- ===== 画面2：登録・Geminiスキル（v5.0 好み学習循環モデル） ===== -->
         <section id="view-guide" class="hidden space-y-5">
 
-          <!-- メイン：コードブロックから3秒即登録 -->
+          <!-- メイン：コードブロック即登録 ＆ 循環サイクル -->
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
-                <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0 text-xl">⚡</span>
+                <span class="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-100 to-amber-100 text-orange-600 flex items-center justify-center shrink-0 text-xl">♻️</span>
                 <div class="min-w-0">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold">おすすめ・3秒</span>
-                    <h2 class="text-base font-bold text-stone-800">コードブロックから即登録（無料・$0）</h2>
+                    <span class="px-2 py-0.5 rounded-full bg-orange-500 text-white text-[10px] font-bold">v5.0 循環サイクル</span>
+                    <h2 class="text-base font-bold text-stone-800">コピーから3秒即登録 → 「レシピ集」へ自動保存</h2>
                   </div>
-                  <p class="text-xs text-stone-500 mt-0.5">普段は読みやすく相談 → 「これ登録して」で出た枠をコピーするだけ！</p>
+                  <p class="text-xs text-stone-500 mt-0.5">保存するほど Gemini スキルが家族の好みを学習して進化します（無料・$0）</p>
                 </div>
               </div>
               <button type="button" onclick="insertSamplePasteText()" class="shrink-0 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
@@ -221,9 +215,9 @@
               <div class="bg-stone-50 rounded-2xl p-3 border border-stone-100">
                 <div class="flex items-center gap-2 mb-1">
                   <span class="w-5 h-5 rounded-full bg-stone-700 text-white text-[11px] font-bold flex items-center justify-center">1</span>
-                  <span class="text-xs font-bold text-stone-800">普段通り読みやすく相談</span>
+                  <span class="text-xs font-bold text-stone-800">Geminiが「レシピ集」を参照</span>
                 </div>
-                <p class="text-[11px] text-stone-600 leading-relaxed">食材相談・クックパッドURL・チラシ写真を専用スキルに送ると、料理しやすい自然な形式で提案します。</p>
+                <p class="text-[11px] text-stone-600 leading-relaxed">過去レシピの★評価やメモから好みを理解！食材相談・クックパッドURLアレンジを読みやすく提案します。</p>
               </div>
               <div class="bg-stone-50 rounded-2xl p-3 border border-stone-100">
                 <div class="flex items-center gap-2 mb-1">
@@ -232,12 +226,12 @@
                 </div>
                 <p class="text-[11px] text-stone-600 leading-relaxed">美味しかったら<strong>「これ登録して」</strong>と一言。出てきたコードブロック右上の<strong>「コピー」</strong>を1タップ！</p>
               </div>
-              <div class="bg-stone-50 rounded-2xl p-3 border border-stone-100">
+              <div class="bg-emerald-50/70 rounded-2xl p-3 border border-emerald-200/70">
                 <div class="flex items-center gap-2 mb-1">
                   <span class="w-5 h-5 rounded-full bg-emerald-600 text-white text-[11px] font-bold flex items-center justify-center">3</span>
-                  <span class="text-xs font-bold text-stone-800">下のボタンで1タップ保存</span>
+                  <span class="text-xs font-bold text-emerald-900">2形式で「レシピ集」へ自動保存</span>
                 </div>
-                <p class="text-[11px] text-stone-600 leading-relaxed">料理名・材料・手順・絵文字までズレなく自動整理され、3秒でGoogleドライブへ保存されます！</p>
+                <p class="text-[11px] text-emerald-800 leading-relaxed"><strong>「レシピ集 / 料理名 /」</strong>に人間＆Gemini用Googleドキュメントとアプリ用JSONを自動保存し次回に循環！</p>
               </div>
             </div>
 
@@ -267,12 +261,12 @@
             </div>
           </div>
 
-          <!-- 専用スキル設定カード（v4.0） -->
+          <!-- 専用スキル設定カード（v5.0） -->
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="text-xs">
-                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v4.2・URLアレンジ＆2段階出力）</p>
-                <p class="text-stone-600 leading-relaxed">ご夫婦それぞれの Gemini「スキル」に貼り付けてお使いください。クックパッド等のURLを今ある材料でアレンジしたり、登録時だけコピペ専用コードブロックを出力します。</p>
+                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v5.0・「レシピ集」参照＆好み学習）</p>
+                <p class="text-stone-600 leading-relaxed">ご夫婦それぞれの Gemini「スキル」に貼り付けてお使いください。Geminiアプリ設定で <strong>Google Workspace（Googleドライブ）連携</strong> をオンにすると、「レシピ集」内の過去レシピを読んで好みを学習します。</p>
               </div>
               <button type="button" onclick="copySkillPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
                 📋 最新スキルプロンプトをコピー
@@ -285,25 +279,27 @@
             </details>
           </div>
 
-          <!-- サブ：Googleドライブ「レシピ集」からの取り込みルート（従来パス維持） -->
+          <!-- Googleドライブ「レシピ集」フォルダ構成ガイド -->
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
             <div class="flex items-start gap-2.5">
               <span class="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 text-lg">📁</span>
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">従来ルート併用OK</span>
-                  <h3 class="text-sm font-bold text-stone-800">Googleドライブ「レシピ集」フォルダからの取り込み</h3>
-                </div>
-                <p class="text-xs text-stone-500 mt-1 leading-relaxed">共有フォルダ「レシピ集」に保存された Googleドキュメントやテキスト（新コードブロック形式・旧形式どちらも対応）を取り込むルートもそのまま使えます。</p>
+                <h3 class="text-sm font-bold text-stone-800">Googleドライブ「レシピ集」の自動フォルダ構成</h3>
+                <p class="text-xs text-stone-500 mt-0.5 leading-relaxed">アプリで保存・評価・メモ更新すると、料理名フォルダに2ファイルが自動でまとまります。</p>
               </div>
             </div>
 
+            <pre class="bg-stone-50 border border-stone-200 rounded-2xl p-3 text-[11px] font-mono text-stone-700 leading-relaxed overflow-x-auto">📁 レシピ集/
+ └── 📁 豚の生姜焼き/
+      ├── 📄 豚の生姜焼き  (Googleドキュメント：人間閲覧＆Gemini好み学習用)
+      └── ⚙️ recipe.json   (アプリ管理用データ)</pre>
+
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="syncFromDrive(true, false)" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm active:scale-95 transition">
-                ↻ 今すぐドライブから取り込む
-              </button>
+              <a id="guide-drive-link" href="https://drive.google.com/drive/folders/1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm active:scale-95 transition">
+                📁 Googleドライブ「レシピ集」を開く ↗
+              </a>
               <button type="button" onclick="openSettingsModal()" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">
-                ⚙️ フォルダ設定を開く
+                ⚙️ 保存先設定
               </button>
               <button type="button" onclick="openManual()" class="ml-auto text-xs font-bold text-orange-600 underline py-1">
                 📖 使い方マニュアル →
@@ -505,12 +501,13 @@
           </div>
 
           <div class="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 pb-6 safe-pb">
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="openEditFromDetail()" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 編集</button>
-              <button type="button" onclick="copyCurrentRecipeAsCodeBlock()" class="px-3.5 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold active:scale-95">📋 コピー</button>
-              <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">📄 元のDoc</a>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="openEditFromDetail()" class="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 編集</button>
+              <button type="button" onclick="copyCurrentRecipeAsCodeBlock()" class="px-3 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold active:scale-95">📋 コピー</button>
+              <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">📄 ドキュメント</a>
+              <a id="detail-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">📁 フォルダ</a>
             </div>
-            <button type="button" onclick="requestDeleteRecipe()" class="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold active:scale-95">🗑️ 削除</button>
+            <button type="button" onclick="requestDeleteRecipe()" class="px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold active:scale-95">🗑️ 削除</button>
           </div>
         </div>
       </div>
@@ -535,53 +532,43 @@
           <p class="text-[11px] text-stone-400 mt-1">初期値: <code class="bg-stone-100 px-1 rounded">recipe2026</code></p>
         </div>
 
+        <!-- 保存先フォルダ設定（既定：共有「レシピ集」） -->
+        <div id="root-folder-section" class="hidden bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-bold text-stone-800">📁 保存先Googleドライブフォルダ</p>
+            <span id="root-folder-status" class="text-[10px] font-bold text-emerald-700 truncate">✓ レシピ集</span>
+          </div>
+          <p class="text-[11px] text-stone-600 leading-relaxed">このフォルダの中に「料理名フォルダ」を作り、人間＆Gemini用Googleドキュメントとアプリ用JSONを自動保存します。</p>
+          <input id="settings-root-folder" type="text" placeholder="https://drive.google.com/drive/folders/..." class="w-full px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+          <div class="flex items-center gap-2">
+            <button type="button" id="save-root-folder-btn" onclick="saveRootFolderConfig()" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold active:scale-95 transition">
+              保存先フォルダを適用
+            </button>
+            <a id="settings-root-folder-link" href="https://drive.google.com/drive/folders/1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-700 text-xs font-bold whitespace-nowrap">
+              開く ↗
+            </a>
+          </div>
+        </div>
+
         <details class="bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden">
-          <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none">▾ 接続先 GAS URL（設定済み）</summary>
-          <div class="px-3.5 pb-3 pt-1 border-t border-stone-200">
-            <input id="settings-gas-url" type="url" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
+          <summary class="px-3.5 py-2.5 text-xs font-bold text-stone-600 cursor-pointer select-none">▾ 詳細設定（GAS URL・旧フォルダからのデータ移行）</summary>
+          <div class="px-3.5 pb-3.5 pt-2.5 space-y-3 border-t border-stone-200">
+            <div>
+              <label class="block text-[11px] font-bold text-stone-500 mb-1">接続先 GAS URL（設定済み）</label>
+              <input id="settings-gas-url" type="url" class="w-full px-3 py-2 rounded-xl bg-white border border-stone-200 text-xs" />
+            </div>
+            <div id="legacy-migrate-box" class="hidden pt-2 border-t border-stone-200">
+              <p class="text-[11px] text-stone-500 mb-2 leading-relaxed">旧フォルダ「おいしかったレシピ帳_データ」にレシピが残っている場合、現在の「レシピ集」へ料理名フォルダ＋Googleドキュメント形式で引き継ぎます。</p>
+              <button type="button" id="migrate-legacy-btn" onclick="runLegacyMigrationFromApp()" class="w-full py-2 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
+                📦 旧フォルダから「レシピ集」へデータ移行する
+              </button>
+            </div>
           </div>
         </details>
 
-        <!-- 取り込みフォルダ指定（既定: 共有「レシピ集」＋ 任意の追加フォルダ） -->
-        <div id="couple-folders-section" class="hidden bg-orange-50/70 border border-orange-200 rounded-2xl p-3.5 space-y-3">
-          <div>
-            <p class="text-xs font-bold text-stone-800">📁 取り込みフォルダ設定（既定：共有「レシピ集」）</p>
-            <p class="text-[11px] text-stone-600 mt-0.5 leading-relaxed">共有フォルダ「レシピ集」から自動取り込みします。必要に応じて2つ目のフォルダも追加・変更できます。</p>
-          </div>
-
-          <div class="space-y-2.5">
-            <div class="bg-white rounded-xl p-2.5 border border-orange-200/70 space-y-1.5">
-              <div class="flex items-center gap-2">
-                <span class="text-[11px] font-bold text-stone-500 shrink-0">ラベル:</span>
-                <input id="folder-label-0" type="text" value="共有（レシピ集）" class="w-36 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 text-xs font-bold" />
-                <span id="folder-status-0" class="text-[10px] font-bold text-emerald-700 truncate"></span>
-              </div>
-              <input id="folder-url-0" type="text" placeholder="共有フォルダURL（https://drive.google.com/drive/folders/...）" class="w-full px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white" />
-            </div>
-
-            <div class="bg-white rounded-xl p-2.5 border border-orange-200/70 space-y-1.5">
-              <div class="flex items-center gap-2">
-                <span class="text-[11px] font-bold text-stone-500 shrink-0">ラベル:</span>
-                <input id="folder-label-1" type="text" value="追加フォルダ" class="w-36 px-2 py-1 rounded-lg bg-stone-50 border border-stone-200 text-xs font-bold" />
-                <span id="folder-status-1" class="text-[10px] font-bold text-emerald-700 truncate"></span>
-              </div>
-              <input id="folder-url-1" type="text" placeholder="（任意）別の取り込みフォルダURLを追加したい場合に入力" class="w-full px-2.5 py-2 rounded-lg bg-stone-50 border border-stone-200 text-xs focus:outline-none focus:ring-2 focus:ring-orange-400 focus:bg-white" />
-            </div>
-          </div>
-
-          <button type="button" id="save-folders-btn" onclick="saveCoupleFoldersConfig()" class="w-full py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm active:scale-95 transition">
-            📁 フォルダ設定を保存して取り込む
-          </button>
-        </div>
-
-        <div id="settings-drive-links" class="hidden bg-stone-50 border border-stone-200 rounded-2xl p-3.5 space-y-2">
-          <p class="text-xs font-bold text-stone-700">📁 連携中のGoogleドライブフォルダ</p>
-          <div id="settings-folder-list" class="space-y-1.5 text-xs"></div>
-        </div>
-
         <div class="flex flex-col sm:flex-row gap-2 pt-1">
           <button type="button" id="settings-connect-btn" onclick="saveAndConnectDrive()" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm active:scale-95 transition">
-            🔗 保存してドライブと同期する
+            🔗 保存して「レシピ集」と接続する
           </button>
           <button type="button" id="settings-disconnect-btn" onclick="disconnectDrive()" class="hidden px-4 py-3 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-bold active:scale-95">
             連携を解除
@@ -592,7 +579,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v4.2（URLアレンジ対応スキル・ひらがな検索・プルダウン絞り込み）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.0（レシピ集2形式保存・Gemini好み学習循環モデル）</p>
       </div>
     </div>
   </div>
@@ -673,15 +660,15 @@
 
   <script>
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyY3xqAnhJdvk9gd8Tf1ZU36cp_764ChF9tW7ZGlg8jK5a6y8-9Ssi4EcfB5UfA_dfBCQ/exec';
+    const DEFAULT_ROOT_FOLDER_URL = 'https://drive.google.com/drive/folders/1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1';
 
     const STORAGE_KEYS = {
       GAS_URL: 'recipebook_gas_url_v2',
       PASSCODE: 'recipebook_passcode_v2',
       LOCAL_RECIPES: 'recipebook_local_recipes_v2',
-      DRIVE_CACHE: 'recipebook_drive_cache_v2',
-      FOLDER_URL: 'recipebook_folder_url_v2',
-      WATCH_FOLDERS: 'recipebook_watch_folders_v2',
-      COUPLE_FOLDERS: 'recipebook_couple_folders_v2'
+      DRIVE_CACHE: 'recipebook_drive_cache_v5',
+      FOLDER_URL: 'recipebook_folder_url_v5',
+      FOLDER_NAME: 'recipebook_folder_name_v5'
     };
 
     const CATEGORIES = ['すべて', 'お気に入り', '主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
@@ -695,17 +682,24 @@
     };
 
     const SKILL_PROMPT_TEXT = `あなたは家族専用の「レシピ作成・レシピ登録」アシスタントです。
-毎日の料理づくりを助け、ユーザーとの過去のやり取りから好み（味付け・食材・調理時間の傾向など）を類推して、好みに合ったレシピを提案します。
+Googleドライブ内の共有フォルダ「レシピ集」に蓄積された過去のレシピ（各料理名フォルダ内のGoogleドキュメント）と、これまでの会話履歴を参考にして、家族の好み（好きな味付け・よく使う食材・時短の傾向・★高評価や感想メモの内容）を理解し、好みにドンピシャな提案・アレンジを行います。
 
-## 対応できる3つの依頼パターン
-1. 食材・気分からレシピ提案
-2. クックパッド等のWebレシピURLや文章を読み込んで整理・アレンジ
-3. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
+## Googleドライブ「レシピ集」の活用ルール（参照専用）
+- レシピの提案・アレンジ・相談を受けるときは、必要に応じて Googleドライブの「レシピ集」フォルダ内にある過去のレシピ（料理名ごとのフォルダ内にあるGoogleドキュメント）を検索・参照する。
+- 過去レシピの「評価（★）」「お気に入り（❤️）」「感想・改善メモ」「よく使う食材」から家族の好みを類推し、味付けの方向性や調理時間に反映する（例：「前に作った〇〇みたいに黒胡椒を効かせても美味しいですよ！」など自然に活かす）。
+- 「前に作った〇〇のレシピをアレンジして」「レシピ集の中から今晩のおかずを選んで」といった依頼にも対応する。
+- ※Googleドライブへの保存・エクスポートはレシピ帳アプリ側が自動で行うため、あなたからGoogleドライブへ直接エクスポート／保存は行わないこと。
+
+## 対応できる4つの依頼パターン
+1. 食材・気分からのレシピ提案（過去の好み・レシピ集を参考に提案）
+2. 過去の「レシピ集」からのメニュー提案・アレンジ
+3. クックパッド等のWebレシピURLや文章を読み込んで、使える材料・家族の好みに合わせて整理・アレンジ
+4. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
 
 ## WebレシピURL（クックパッド等）を受け取ったときのルール
 - URLが送られたら内容を読み取り、元のレシピを分かりやすく整理しつつ、以下の「いい感じのアレンジ」を行う：
   - ユーザーから「今ある食材・使える材料・抜きたい食材・時短したい」などの条件が添えられている場合は、使える材料と家庭の定番調味料で無理なく作れるように分量・手順を自然にアレンジして提示する。
-  - 条件の指定がない場合でも、過去のやり取りから類推した家族の好みに合わせて「おすすめアレンジ・代用アイデア（特別な調味料の代用や時短のコツ等）」を1〜2個そっと添える。
+  - 条件の指定がない場合でも、「レシピ集」や会話から分かる家族の好みに合わせて「おすすめアレンジ・代用アイデア（特別な調味料の代用や時短のコツ等）」を1〜2個そっと添える。
   - URLと同時に「登録して」「レシピ帳用に」と言われた場合は、そのままアレンジを反映した【登録用フォーマット（コードブロック）】を出力する（出典はサイト名、アレンジした場合は「クックパッド（アレンジ）」等にする）。
   - もしURLの中身を直接読み込めない場合は、その旨を伝え「レシピ本文をコピーして貼るか、スクリーンショットを送ってください」と案内する。
 
@@ -720,7 +714,7 @@
 - ユーザーから「これ登録して」「登録して」「レシピ帳用に」「美味しかった！保存して」など登録の指示があったら、クリップボードからアプリへ1タップでコピペできる下記のコードブロック形式（\`\`\`text 〜 \`\`\`）で出力する（料理画像の生成は不要）。
 - コードブロックの中身は【登録用フォーマット】を厳守し、太字（**）や余計な絵文字見出し・表（| --- |）は混ぜない。
 - 会話中に行ったアレンジ（使える材料への差し替え・分量変更）や感想・出典（例：「星5」「黒胡椒多めが最高」「出典はクックパッド（アレンジ）」など）を必ず反映する。
-- コードブロックの外に「上の枠の右上『コピー』を押して、レシピ帳アプリの『📋 コピーから即登録』をタップすると3秒で登録できます！（そのままGoogleドライブの『レシピ集』へ保存してもOKです）」と短く添える。
+- コードブロックの外に「上の枠の右上『コピー』を押して、レシピ帳アプリの『📋 コピーから即登録』をタップすると、Googleドライブ『レシピ集』へ自動保存されます！」と短く添える。
 
 ## 【登録用フォーマット】（必ず \`\`\`text のコードブロック1つに収める）
 ※1行目は必ず \`# [レシピ帳] 料理名\` にする。
@@ -872,9 +866,9 @@
 
       state.gasUrl = safeStorageGet(STORAGE_KEYS.GAS_URL) || DEFAULT_GAS_URL;
       state.passcode = safeStorageGet(STORAGE_KEYS.PASSCODE) || '';
-      state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || '';
-      try { state.watchFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.WATCH_FOLDERS) || '[]'); } catch (e) { state.watchFolders = []; }
-      try { state.coupleFolders = JSON.parse(safeStorageGet(STORAGE_KEYS.COUPLE_FOLDERS) || '[]'); } catch (e) { state.coupleFolders = []; }
+      state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || DEFAULT_ROOT_FOLDER_URL;
+      state.folderName = safeStorageGet(STORAGE_KEYS.FOLDER_NAME) || 'レシピ集';
+      updateGuideDriveLink();
 
       if (canConnectDrive()) {
         // 連携済みの場合：起動時はスマホ内キャッシュから0秒で即表示（毎回のロードをなくす）
@@ -934,17 +928,22 @@
       return Boolean(state.gasUrl && state.gasUrl.startsWith('http'));
     }
 
-    async function callGasList(shouldSync) {
+    function updateGuideDriveLink() {
+      const a = document.getElementById('guide-drive-link');
+      if (a) a.href = state.folderUrl || DEFAULT_ROOT_FOLDER_URL;
+    }
+
+    async function callGasList(forceRebuild) {
       if (state.isGasHosted) {
         return new Promise((resolve, reject) => {
           google.script.run
             .withSuccessHandler(resolve)
             .withFailureHandler(err => reject(new Error(err.message || String(err))))
-            .apiGetRecipes(state.passcode, Boolean(shouldSync));
+            .apiGetRecipes(state.passcode, Boolean(forceRebuild));
         });
       }
       const sep = state.gasUrl.includes('?') ? '&' : '?';
-      const action = shouldSync ? 'sync' : 'list';
+      const action = forceRebuild ? 'refresh' : 'list';
       const url = `${state.gasUrl}${sep}action=${action}&passcode=${encodeURIComponent(state.passcode)}&_t=${Date.now()}`;
       const res = await fetch(url, { method: 'GET', redirect: 'follow' });
       if (!res.ok) throw new Error(`HTTPエラー (${res.status})`);
@@ -971,7 +970,7 @@
       return await res.json();
     }
 
-    async function syncFromDrive(shouldRunAutoImport, isSilentOnZero) {
+    async function syncFromDrive(forceRebuild, isSilent) {
       if (!canConnectDrive()) {
         openSettingsModal();
         showToast('合言葉（初期値: recipe2026）を入力して連携してください', 'info');
@@ -983,52 +982,31 @@
       setSyncSpinning(true);
 
       try {
-        const data = await callGasList(shouldRunAutoImport);
+        const data = await callGasList(forceRebuild);
         if (data.status !== 'ok') {
-          throw new Error(data.message || 'Googleドライブの読み込みに失敗しました');
+          throw new Error(data.message || 'Googleドライブ「レシピ集」の読み込みに失敗しました');
         }
 
         state.isConnected = true;
         state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
-        state.folderUrl = data.folderUrl || '';
-        state.watchFolders = Array.isArray(data.watchFolders) ? data.watchFolders : [];
-        state.coupleFolders = Array.isArray(data.coupleFolders) ? data.coupleFolders : [];
+        state.folderUrl = data.folderUrl || DEFAULT_ROOT_FOLDER_URL;
+        state.folderName = data.folderName || 'レシピ集';
         safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
         safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
-        safeStorageSet(STORAGE_KEYS.WATCH_FOLDERS, JSON.stringify(state.watchFolders));
-        safeStorageSet(STORAGE_KEYS.COUPLE_FOLDERS, JSON.stringify(state.coupleFolders));
+        safeStorageSet(STORAGE_KEYS.FOLDER_NAME, state.folderName);
 
+        updateGuideDriveLink();
         updateConnectionUI();
         renderAll();
 
-        // 同期エラー表示（権限未承認など）
-        const errBanner = document.getElementById('sync-error-banner');
-        const errDetail = document.getElementById('sync-error-detail');
-        if (Array.isArray(data.syncErrors) && data.syncErrors.length > 0) {
-          const hasAuthErr = data.syncErrors.some(e => String(e).includes('DocumentApp') || String(e).includes('権限'));
-          errDetail.textContent = hasAuthErr
-            ? 'Googleドキュメントの読み取り権限が未許可です。GASエディタで「testManualSync」を1回実行して権限を許可してから、再度「同期」を押してください。'
-            : data.syncErrors.join(' / ');
-          errBanner.classList.remove('hidden');
-        } else if (errBanner) {
-          errBanner.classList.add('hidden');
-        }
-
-        if (shouldRunAutoImport) {
-          const newDocs = data.syncedCount || 0;
-          const newPhotos = data.linkedPhotosCount || 0;
-          if (newDocs > 0 && newPhotos > 0) {
-            showToast(`レシピ ${newDocs} 件と料理写真 ${newPhotos} 枚を自動登録しました！`, 'success');
-          } else if (newDocs > 0) {
-            showToast(`「レシピ集」から ${newDocs} 件のレシピを自動取り込みしました！`, 'success');
-          } else if (newPhotos > 0) {
-            showToast(`「レシピ集」の画像 ${newPhotos} 枚をレシピへ自動紐付けしました！`, 'success');
-          } else if (!isSilentOnZero) {
-            showToast(`最新のレシピ ${state.recipes.length} 件を同期しました`, 'success');
-          }
+        const migrated = data.migratedCount || 0;
+        if (migrated > 0) {
+          showToast(`旧フォルダから ${migrated} 件を「${state.folderName}」へ自動移行しました！`, 'success');
+        } else if (!isSilent) {
+          showToast(`「${state.folderName}」の最新 ${state.recipes.length} 件を読み込みました`, 'success');
         }
       } catch (err) {
-        console.error('Drive同期エラー:', err);
+        console.error('Drive読込エラー:', err);
         showToast(err.message || 'ドライブとの通信に失敗しました', 'error');
       } finally {
         state.isSyncing = false;
@@ -2004,7 +1982,11 @@
           const res = await callGasPost({ action: existing ? 'update' : 'save', recipe: payloadRecipe });
           if (res.status !== 'ok') throw new Error(res.message || '保存に失敗しました');
           upsertLocalRecipeList(res.recipe);
-          showToast(existing ? 'レシピを更新しました' : 'Googleドライブに保存しました！', 'success');
+          if (res.docWarning) {
+            showToast('JSONを保存しました（Doc作成はスキップ）', 'info');
+          } else {
+            showToast(existing ? 'レシピとGoogleドキュメントを更新しました！' : `「レシピ集/${payloadRecipe.title}/」へ保存しました！`, 'success');
+          }
         } else {
           const localRec = { ...payloadRecipe };
           if (localRec.photoDataUrl) { localRec.photoUrl = localRec.photoDataUrl; delete localRec.photoDataUrl; }
@@ -2084,8 +2066,15 @@
       ).join('');
 
       const docLink = document.getElementById('detail-doc-link');
-      if (r.sourceDocUrl) { docLink.href = r.sourceDocUrl; docLink.classList.remove('hidden'); }
+      const docUrl = r.humanDocUrl || r.sourceDocUrl || '';
+      if (docUrl) { docLink.href = docUrl; docLink.classList.remove('hidden'); }
       else { docLink.classList.add('hidden'); }
+
+      const folderLink = document.getElementById('detail-folder-link');
+      if (folderLink) {
+        if (r.recipeFolderUrl) { folderLink.href = r.recipeFolderUrl; folderLink.classList.remove('hidden'); }
+        else { folderLink.classList.add('hidden'); }
+      }
 
       renderCookingLists(r);
     }
@@ -2186,7 +2175,7 @@
           persistLocalRecipes();
           try {
             await callGasPost({ action: 'update', recipe: { id: r.id, memo: val } });
-            document.getElementById('detail-memo-status').textContent = 'ドライブ保存済 ✓';
+            document.getElementById('detail-memo-status').textContent = 'レシピ集＆Doc保存済 ✓';
             renderRecipeGrid();
           } catch (err) { document.getElementById('detail-memo-status').textContent = '保存失敗'; }
         } else {
@@ -2268,7 +2257,7 @@
       const r = state.recipes.find(item => item.id === state.detailRecipeId);
       if (!r) return;
       document.getElementById('confirm-message').textContent = state.isConnected
-        ? `「${r.title}」を削除します。Googleドライブ上のJSONと画像ファイルもゴミ箱へ移動します。`
+        ? `「${r.title}」を削除します。「レシピ集」内の専用フォルダ（Googleドキュメント・recipe.json・写真）もゴミ箱へ移動します。`
         : `「${r.title}」をレシピ帳から削除します。`;
       openModal('confirm-modal');
     }
@@ -2304,89 +2293,76 @@
       document.getElementById('settings-passcode').value = state.passcode;
       document.getElementById('settings-disconnect-btn').classList.toggle('hidden', !state.isConnected);
 
-      // 取り込みフォルダ設定欄を反映
-      const coupleSec = document.getElementById('couple-folders-section');
+      const rootSec = document.getElementById('root-folder-section');
+      const migrateBox = document.getElementById('legacy-migrate-box');
       if (state.isConnected) {
-        coupleSec.classList.remove('hidden');
-        const cf = state.coupleFolders && state.coupleFolders.length ? state.coupleFolders : [
-          { key: 'shared', label: '共有（レシピ集）', folderId: '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1', name: 'レシピ集', url: 'https://drive.google.com/drive/folders/1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1', error: '' },
-          { key: 'extra', label: '追加フォルダ', folderId: '', name: '', url: '', error: '' }
-        ];
-        [0, 1].forEach(i => {
-          const item = cf[i] || { label: i === 0 ? '共有（レシピ集）' : '追加フォルダ', folderId: '', name: '', url: '', error: '' };
-          document.getElementById(`folder-label-${i}`).value = item.label || (i === 0 ? '共有（レシピ集）' : '追加フォルダ');
-          document.getElementById(`folder-url-${i}`).value = item.url || item.folderId || '';
-          const st = document.getElementById(`folder-status-${i}`);
-          if (item.error) {
-            st.textContent = `⚠️ ${item.error}`;
-            st.className = 'text-[10px] font-bold text-red-600 truncate';
-          } else if (item.name) {
-            st.textContent = `✓ ${item.name}`;
-            st.className = 'text-[10px] font-bold text-emerald-700 truncate';
-          } else {
-            st.textContent = '未設定';
-            st.className = 'text-[10px] font-bold text-stone-400 truncate';
-          }
-        });
+        if (rootSec) rootSec.classList.remove('hidden');
+        if (migrateBox) migrateBox.classList.remove('hidden');
+        const urlInput = document.getElementById('settings-root-folder');
+        const statusEl = document.getElementById('root-folder-status');
+        const linkEl = document.getElementById('settings-root-folder-link');
+        const folderUrl = state.folderUrl || DEFAULT_ROOT_FOLDER_URL;
+        if (urlInput) urlInput.value = folderUrl;
+        if (statusEl) statusEl.textContent = `✓ ${state.folderName || 'レシピ集'}`;
+        if (linkEl) linkEl.href = folderUrl;
       } else {
-        coupleSec.classList.add('hidden');
-      }
-
-      const linksBox = document.getElementById('settings-drive-links');
-      const listEl = document.getElementById('settings-folder-list');
-      if (state.isConnected && state.folderUrl) {
-        linksBox.classList.remove('hidden');
-        let html = `<a href="${escapeHtml(state.folderUrl)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-emerald-700 font-bold">📁 おいしかったレシピ帳_データ（保存先） ↗</a>`;
-        (state.watchFolders || []).forEach(f => {
-          const prefix = f.label ? `[${f.label}] ` : '';
-          html += `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" class="block p-2 rounded-xl bg-white border border-stone-200 text-stone-700 font-semibold">📥 ${escapeHtml(prefix + f.name)}（監視中） ↗</a>`;
-        });
-        listEl.innerHTML = html;
-      } else {
-        linksBox.classList.add('hidden');
+        if (rootSec) rootSec.classList.add('hidden');
+        if (migrateBox) migrateBox.classList.add('hidden');
       }
       openModal('settings-modal');
     }
 
-    async function saveCoupleFoldersConfig() {
+    async function saveRootFolderConfig() {
       if (!state.isConnected) {
-        showToast('先に合言葉でドライブ連携してください', 'info');
+        showToast('先に合言葉で連携してください', 'info');
         return;
       }
-      const coupleFolders = [
-        {
-          key: 'shared',
-          label: document.getElementById('folder-label-0').value.trim() || '共有（レシピ集）',
-          folderUrl: document.getElementById('folder-url-0').value.trim()
-        },
-        {
-          key: 'extra',
-          label: document.getElementById('folder-label-1').value.trim() || '追加フォルダ',
-          folderUrl: document.getElementById('folder-url-1').value.trim()
-        }
-      ];
-
-      const btn = document.getElementById('save-folders-btn');
+      const rootFolderUrl = document.getElementById('settings-root-folder').value.trim() || DEFAULT_ROOT_FOLDER_URL;
+      const btn = document.getElementById('save-root-folder-btn');
       btn.disabled = true;
-      btn.textContent = '保存・取り込み中...';
+      btn.textContent = '適用中...';
       try {
-        const data = await callGasPost({ action: 'saveConfig', coupleFolders });
-        if (data.status !== 'ok') throw new Error(data.message || 'フォルダ設定の保存に失敗しました');
+        const data = await callGasPost({ action: 'saveConfig', rootFolderUrl });
+        if (data.status !== 'ok') throw new Error(data.message || '保存先フォルダの変更に失敗しました');
         state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
-        state.folderUrl = data.folderUrl || state.folderUrl;
-        state.watchFolders = Array.isArray(data.watchFolders) ? data.watchFolders : [];
-        state.coupleFolders = Array.isArray(data.coupleFolders) ? data.coupleFolders : [];
+        state.folderUrl = data.folderUrl || rootFolderUrl;
+        state.folderName = data.folderName || 'レシピ集';
         safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
-        safeStorageSet(STORAGE_KEYS.WATCH_FOLDERS, JSON.stringify(state.watchFolders));
-        safeStorageSet(STORAGE_KEYS.COUPLE_FOLDERS, JSON.stringify(state.coupleFolders));
+        safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
+        safeStorageSet(STORAGE_KEYS.FOLDER_NAME, state.folderName);
+        updateGuideDriveLink();
         renderAll();
         openSettingsModal();
-        showToast(`フォルダ設定を保存し、${state.recipes.length}件のレシピを同期しました！`, 'success');
+        showToast(`保存先を「${state.folderName}」へ変更し、${state.recipes.length}件を読み込みました！`, 'success');
       } catch (err) {
-        showToast(err.message || 'フォルダ設定の保存に失敗しました', 'error');
+        showToast(err.message || '保存先フォルダの変更に失敗しました', 'error');
       } finally {
         btn.disabled = false;
-        btn.textContent = '📁 フォルダ設定を保存して取り込む';
+        btn.textContent = '保存先フォルダを適用';
+      }
+    }
+
+    async function runLegacyMigrationFromApp() {
+      if (!state.isConnected) {
+        showToast('先に合言葉で連携してください', 'info');
+        return;
+      }
+      const btn = document.getElementById('migrate-legacy-btn');
+      btn.disabled = true;
+      btn.textContent = '移行中...';
+      try {
+        const data = await callGasPost({ action: 'migrateLegacy' });
+        if (data.status !== 'ok') throw new Error(data.message || 'データ移行に失敗しました');
+        state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
+        safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
+        renderAll();
+        const cnt = data.migratedCount || 0;
+        showToast(cnt > 0 ? `旧フォルダから ${cnt} 件を「${state.folderName || 'レシピ集'}」へ移行しました！` : '移行対象の未登録レシピはありませんでした（すべて移行済みです）', 'success');
+      } catch (err) {
+        showToast(err.message || 'データ移行に失敗しました', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '📦 旧フォルダから「レシピ集」へデータ移行する';
       }
     }
 
@@ -2410,30 +2386,29 @@
 
       const btn = document.getElementById('settings-connect-btn');
       btn.disabled = true;
-      btn.textContent = '接続・同期中...';
+      btn.textContent = '接続中...';
       try {
         await syncFromDrive(true, false);
         if (state.isConnected) closeModal('settings-modal');
       } finally {
         btn.disabled = false;
-        btn.textContent = '🔗 保存してドライブと同期する';
+        btn.textContent = '🔗 保存して「レシピ集」と接続する';
       }
     }
 
     function disconnectDrive() {
       state.isConnected = false;
-      state.folderUrl = '';
-      state.watchFolders = [];
-      state.coupleFolders = [];
+      state.folderUrl = DEFAULT_ROOT_FOLDER_URL;
+      state.folderName = 'レシピ集';
       state.gasUrl = DEFAULT_GAS_URL;
       safeStorageRemove(STORAGE_KEYS.PASSCODE);
       safeStorageRemove(STORAGE_KEYS.DRIVE_CACHE);
       safeStorageRemove(STORAGE_KEYS.FOLDER_URL);
-      safeStorageRemove(STORAGE_KEYS.WATCH_FOLDERS);
-      safeStorageRemove(STORAGE_KEYS.COUPLE_FOLDERS);
+      safeStorageRemove(STORAGE_KEYS.FOLDER_NAME);
 
       const savedLocal = safeStorageGet(STORAGE_KEYS.LOCAL_RECIPES);
       state.recipes = savedLocal ? JSON.parse(savedLocal) : [...INITIAL_DEMO_RECIPES];
+      updateGuideDriveLink();
       updateConnectionUI();
       renderAll();
       closeModal('settings-modal');

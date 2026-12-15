@@ -1,21 +1,22 @@
 /**
- * おいしかったレシピ帳 バックエンド (Google Apps Script)
+ * おいしかったレシピ帳 バックエンド v5.0 (Google Apps Script)
  *
- * 主な機能:
- * 1. Googleドライブ内専用フォルダ「おいしかったレシピ帳_データ」へのJSON・画像保存/更新/削除
- * 2. Geminiから「Googleドキュメントにエクスポート」したレシピの自動取り込み（API課金ゼロ・完全無料）
- *    - オーナーのマイドライブ直下にある `[レシピ帳]` / `【レシピ帳】` 付きドキュメント
- *    - 夫婦共有フォルダ（既定: `04_レシピ・料理` ＋ WATCH_FOLDER_IDS で追加したフォルダ）内のドキュメント
- *    - ドキュメント内に貼られた埋め込み画像も自動で吸い出して保存
- * 3. 簡易パスコード（合言葉）認証（スクリプトプロパティ: APP_PASSCODE）
- * 4. スマホ向けWebアプリ（index.html）の HtmlService 配信（GAS URL 1つで完結可能）
+ * アーキテクチャ（v5.0 循環モデル）:
+ * 1. 保存先は共有フォルダ「レシピ集」（既定ID: 1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1）へ一本化
+ * 2. アプリから保存・更新すると、「レシピ集 / <レシピタイトル> /」フォルダを自動作成し、
+ *    その中に以下の2ファイルをセットで作成・最新同期する:
+ *      - <レシピタイトル>（Googleドキュメント：人間が読みやすく、Geminiスキルからも直接参照して好み学習に活用）
+ *      - recipe.json（アプリ管理用の構造化JSON）
+ *      - （任意）実物写真ファイル
+ * 3. 「レシピ集 / _index.json」に高速一覧キャッシュを保持し、何百件増えても爆速読み込み
+ * 4. 簡易パスコード（合言葉）認証（スクリプトプロパティ: APP_PASSCODE）
  */
 
-const DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
-const DEFAULT_SHARED_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1'; // 共有「レシピ集」フォルダ
-const IMPORT_LEDGER_FILENAME = '_imported_docs.json';
+const DEFAULT_ROOT_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1'; // 共有「レシピ集」フォルダ
+const LEGACY_DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
+const ROOT_FOLDER_ID_PROP = 'ROOT_FOLDER_ID';
+const RECIPE_JSON_FILENAME = 'recipe.json';
 const INDEX_CACHE_FILENAME = '_index.json';
-const COUPLE_FOLDERS_PROP = 'COUPLE_FOLDERS_JSON';
 const VALID_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
 
 // ============================================================
@@ -23,122 +24,61 @@ const VALID_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイ�
 // ============================================================
 
 /**
- * 【初回に1回実行】簡易パスコードや監視フォルダの初期設定を行います。
- * 必要に応じて下の値を書き換えてから、GASエディタ上部で実行してください。
+ * 【管理用】合言葉や保存先「レシピ集」フォルダの設定確認を行います。
  */
 function setupInitialConfig() {
   const props = PropertiesService.getScriptProperties();
-
-  // 1. パスコード（合言葉）が未設定の場合のみデフォルト値を設定
   if (!props.getProperty('APP_PASSCODE')) {
-    props.setProperty('APP_PASSCODE', 'recipe2026'); // ← 好きな合言葉に変更してください
+    props.setProperty('APP_PASSCODE', 'recipe2026');
   }
-
-  // 2. 夫婦別フォルダの初期設定（未設定時のみ）
-  const coupleFolders = getCoupleFoldersConfig_();
-
-  // 3. フォルダ作成・確認
-  const dataFolder = getOrCreateDataFolder_();
-  const watchFolders = getResolvedWatchFolders_();
-
-  Logger.log('=== 初期設定が完了しました ===');
-  Logger.log('設定中の合言葉 (APP_PASSCODE): ' + props.getProperty('APP_PASSCODE'));
-  Logger.log('データ保存フォルダ: ' + dataFolder.getName() + ' / ' + dataFolder.getUrl());
-  Logger.log('夫婦別取り込みフォルダ設定: ' + JSON.stringify(coupleFolders));
-  watchFolders.forEach(function (entry) {
-    Logger.log('  - [' + entry.label + '] ' + entry.name + ' (' + entry.folderId + ') : ' + entry.url);
-  });
+  const rootFolder = getRootFolder_();
+  Logger.log('=== v5.0 設定確認 ===');
+  Logger.log('合言葉 (APP_PASSCODE): ' + props.getProperty('APP_PASSCODE'));
+  Logger.log('保存先フォルダ: ' + rootFolder.getName() + ' (' + rootFolder.getId() + ') / ' + rootFolder.getUrl());
 }
 
 /**
- * 登録済みの定期自動同期トリガーがあればすべて削除します。
+ * 【管理用】旧フォルダ「おいしかったレシピ帳_データ」から「レシピ集」へ手動移行を実行します。
  */
-function removeAutoSyncTrigger() {
-  const triggers = ScriptApp.getProjectTriggers();
-  let removed = 0;
-  triggers.forEach(function (t) {
-    if (t.getHandlerFunction() === 'scheduledAutoSync') {
-      ScriptApp.deleteTrigger(t);
-      removed++;
-    }
-  });
-  PropertiesService.getScriptProperties().deleteProperty('AUTO_TRIGGER_INSTALLED');
-  Logger.log('定期同期トリガーを ' + removed + ' 件削除しました。');
-}
-
-/**
- * 時間主導トリガーから呼ばれる自動取り込みエントリポイント
- */
-function scheduledAutoSync() {
-  const result = syncFromDriveDocs_();
-  Logger.log('自動同期完了: 新規/更新 ' + result.syncedCount + ' 件');
-}
-
-/**
- * 【権限許可＆取り込みテスト】GASエディタから1回実行するとGoogleドキュメント権限の許可画面が出ます。
- */
-function testManualSync() {
-  // try/catch の外で DocumentApp に触れ、未承認時にGASの権限許可ダイアログを確実に表示させる
-  const folders = getResolvedWatchFolders_();
-  for (let i = 0; i < folders.length; i++) {
-    if (!folders[i].folder) continue;
-    const it = folders[i].folder.getFilesByType(MimeType.GOOGLE_DOCS);
-    if (it.hasNext()) {
-      const firstDoc = it.next();
-      DocumentApp.openById(firstDoc.getId()).getName();
-      break;
-    }
-  }
-  const result = syncFromDriveDocs_();
-  Logger.log(JSON.stringify(result, null, 2));
+function runLegacyMigration() {
+  const rootFolder = getRootFolder_();
+  const count = migrateFromLegacyFolder_(rootFolder);
+  Logger.log('旧フォルダからの移行完了: ' + count + ' 件');
 }
 
 // ============================================================
 // Webアプリ エントリポイント (doGet / doPost)
 // ============================================================
 
-/**
- * GETリクエスト処理
- * - ?action=list （API呼び出し）: レシピ一覧JSONを返却
- * - パラメータなし（ブラウザ直接アクセス）: index.html をスマホ最適化して配信
- */
 function doGet(e) {
   const params = (e && e.parameter) ? e.parameter : {};
 
-  // API呼び出しモード (?action=list または ?action=sync)
-  if (params.action === 'list' || params.action === 'sync') {
+  if (params.action === 'list' || params.action === 'refresh' || params.action === 'sync') {
     try {
       verifyPasscode_(params.passcode || '');
-      let syncResult = { syncedCount: 0, errors: [] };
-      if (params.action === 'sync' || params.sync === '1') {
-        syncResult = syncFromDriveDocs_();
-      }
-      const payload = buildListResponse_(syncResult);
+      const forceRebuild = (params.action === 'refresh' || params.action === 'sync' || params.rebuild === '1');
+      const payload = buildListResponse_(forceRebuild);
       return jsonResponse_(payload);
     } catch (err) {
       return jsonResponse_({ status: 'error', message: err.message || String(err) });
     }
   }
 
-  // HtmlService 配信モード（GAS上に index.html がある場合）
+  // HtmlService 配信モード
   try {
-    const html = HtmlService.createHtmlOutputFromFile('index')
+    return HtmlService.createHtmlOutputFromFile('index')
       .setTitle('おいしかったレシピ帳')
       .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')
       .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-    return html;
   } catch (err) {
-    // index.html がGASプロジェクトに配置されていない場合はステータスJSONを返す
     return jsonResponse_({
       status: 'ok',
-      message: 'おいしかったレシピ帳 GAS API は正常に稼働しています。ブラウザから直接アプリを開くには、GASプロジェクトに index.html を追加して再デプロイしてください。'
+      version: '5.0',
+      message: 'おいしかったレシピ帳 GAS API (v5.0) は正常に稼働しています。'
     });
   }
 }
 
-/**
- * POSTリクエスト処理（CORSプリフライト回避のため Content-Type: text/plain で受信）
- */
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
@@ -156,22 +96,15 @@ function doPost(e) {
 // HtmlService (google.script.run) 向けサーバー関数
 // ============================================================
 
-/**
- * HtmlService 画面から呼ばれる一覧取得・同期関数
- */
-function apiGetRecipes(passcode, shouldSync) {
+function apiGetRecipes(passcode, forceRebuild) {
   try {
     verifyPasscode_(passcode || '');
-    const syncResult = shouldSync ? syncFromDriveDocs_() : { syncedCount: 0, errors: [] };
-    return buildListResponse_(syncResult);
+    return buildListResponse_(Boolean(forceRebuild));
   } catch (err) {
     return { status: 'error', message: err.message || String(err) };
   }
 }
 
-/**
- * HtmlService 画面から呼ばれる保存・更新・削除・同期関数
- */
 function apiPostAction(body) {
   try {
     return handleAction_(body || {});
@@ -189,14 +122,20 @@ function handleAction_(body) {
   const action = body.action;
 
   if (action === 'list') {
-    return buildListResponse_({ syncedCount: 0, errors: [] });
+    return buildListResponse_(false);
   }
-  if (action === 'sync') {
-    const syncResult = syncFromDriveDocs_();
-    return buildListResponse_(syncResult);
+  if (action === 'refresh' || action === 'sync') {
+    return buildListResponse_(true);
   }
   if (action === 'saveConfig') {
-    return saveCoupleFoldersConfig_(body.coupleFolders || []);
+    return saveRootFolderConfig_(body.rootFolderUrl || body.rootFolderId || '');
+  }
+  if (action === 'migrateLegacy') {
+    const rootFolder = getRootFolder_();
+    const migratedCount = migrateFromLegacyFolder_(rootFolder);
+    const resp = buildListResponse_(true);
+    resp.migratedCount = migratedCount;
+    return resp;
   }
   if (action === 'save') {
     return saveRecipe_(body.recipe || body);
@@ -218,7 +157,6 @@ function verifyPasscode_(provided) {
   const props = PropertiesService.getScriptProperties();
   let expected = props.getProperty('APP_PASSCODE');
   if (!expected) {
-    // 初回アクセス時に未設定なら初期合言葉を自動セット（あとでスクリプトプロパティから変更可能）
     expected = 'recipe2026';
     props.setProperty('APP_PASSCODE', expected);
   }
@@ -228,16 +166,8 @@ function verifyPasscode_(provided) {
 }
 
 // ============================================================
-// フォルダ・ファイル操作ヘルパー
+// 保存先「レシピ集」フォルダ管理
 // ============================================================
-
-function getOrCreateDataFolder_() {
-  const it = DriveApp.getFoldersByName(DATA_FOLDER_NAME);
-  if (it.hasNext()) {
-    return it.next();
-  }
-  return DriveApp.createFolder(DATA_FOLDER_NAME);
-}
 
 function extractFolderId_(raw) {
   const s = String(raw || '').trim();
@@ -249,140 +179,142 @@ function extractFolderId_(raw) {
   return s.replace(/[^a-zA-Z0-9_-]/g, '');
 }
 
-function getCoupleFoldersConfig_() {
+function getRootFolder_() {
   const props = PropertiesService.getScriptProperties();
-  const raw = props.getProperty(COUPLE_FOLDERS_PROP);
-  if (raw) {
+  const configuredId = extractFolderId_(props.getProperty(ROOT_FOLDER_ID_PROP) || '') || DEFAULT_ROOT_FOLDER_ID;
+  try {
+    const f = DriveApp.getFolderById(configuredId);
+    if (!f.isTrashed()) return f;
+  } catch (err) {
+    Logger.log('指定フォルダIDにアクセスできません (' + configuredId + '): ' + err.message);
+  }
+  // フォールバック：マイドライブから「レシピ集」フォルダを検索または作成
+  const it = DriveApp.getFoldersByName('レシピ集');
+  if (it.hasNext()) return it.next();
+  return DriveApp.createFolder('レシピ集');
+}
+
+function saveRootFolderConfig_(rawUrlOrId) {
+  const props = PropertiesService.getScriptProperties();
+  const folderId = extractFolderId_(rawUrlOrId) || DEFAULT_ROOT_FOLDER_ID;
+
+  try {
+    const f = DriveApp.getFolderById(folderId);
+    if (f.isTrashed()) {
+      throw new Error('指定されたフォルダがゴミ箱に入っています。');
+    }
+  } catch (err) {
+    throw new Error('フォルダを開けません。URL・IDが正しいか、Googleドライブのアクセス権を確認してください。');
+  }
+
+  props.setProperty(ROOT_FOLDER_ID_PROP, folderId);
+  return buildListResponse_(true);
+}
+
+function sanitizeDriveName_(rawTitle) {
+  const cleaned = String(rawTitle || '無題のレシピ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || '無題のレシピ').slice(0, 80);
+}
+
+function createUniqueRecipeFolder_(rootFolder, rawTitle) {
+  const baseName = sanitizeDriveName_(rawTitle);
+  let candidate = baseName;
+  let suffix = 2;
+  while (rootFolder.getFoldersByName(candidate).hasNext()) {
+    candidate = baseName + ' (' + suffix + ')';
+    suffix++;
+  }
+  return rootFolder.createFolder(candidate);
+}
+
+function renameFolderUniquely_(rootFolder, targetFolder, rawTitle) {
+  const baseName = sanitizeDriveName_(rawTitle);
+  if (targetFolder.getName() === baseName) return;
+  let candidate = baseName;
+  let suffix = 2;
+  while (true) {
+    const it = rootFolder.getFoldersByName(candidate);
+    let conflict = false;
+    while (it.hasNext()) {
+      if (it.next().getId() !== targetFolder.getId()) {
+        conflict = true;
+        break;
+      }
+    }
+    if (!conflict) break;
+    candidate = baseName + ' (' + suffix + ')';
+    suffix++;
+  }
+  targetFolder.setName(candidate);
+}
+
+function findFileInFolder_(folder, filename) {
+  const it = folder.getFilesByName(filename);
+  return it.hasNext() ? it.next() : null;
+}
+
+function findRecipeFolderById_(rootFolder, recipeId, hintFolderId) {
+  if (hintFolderId) {
     try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map(function (item, idx) {
-          return {
-            key: item.key || (idx === 0 ? 'shared' : 'extra'),
-            label: String(item.label || (idx === 0 ? '共有（レシピ集）' : '追加フォルダ')).trim(),
-            folderId: extractFolderId_(item.folderId || item.folderUrl || '')
-          };
-        });
-      }
+      const f = DriveApp.getFolderById(hintFolderId);
+      if (!f.isTrashed()) return f;
     } catch (err) {
-      Logger.log('COUPLE_FOLDERS_JSON 読込エラー: ' + err.message);
+      Logger.log('ヒントフォルダID無効: ' + err.message);
     }
   }
-  return [
-    { key: 'shared', label: '共有（レシピ集）', folderId: DEFAULT_SHARED_FOLDER_ID },
-    { key: 'extra', label: '追加フォルダ', folderId: '' }
-  ];
-}
-
-function saveCoupleFoldersConfig_(inputList) {
-  if (!Array.isArray(inputList)) {
-    throw new Error('フォルダ設定の形式が正しくありません。');
-  }
-
-  const normalized = inputList.slice(0, 4).map(function (item, idx) {
-    const label = String((item && item.label) || (idx === 0 ? '共有（レシピ集）' : '追加フォルダ')).trim() || (idx === 0 ? '共有（レシピ集）' : '追加フォルダ');
-    const folderId = extractFolderId_((item && (item.folderId || item.folderUrl)) || '');
-    return {
-      key: (item && item.key) || (idx === 0 ? 'shared' : 'extra'),
-      label: label,
-      folderId: folderId
-    };
-  });
-
-  // 入力されたフォルダIDにアクセス可能か検証
-  const folderErrors = [];
-  normalized.forEach(function (item) {
-    if (!item.folderId) return;
+  const folders = rootFolder.getFolders();
+  while (folders.hasNext()) {
+    const sub = folders.next();
+    if (sub.isTrashed()) continue;
+    const jsonFile = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
+    if (!jsonFile) continue;
     try {
-      const f = DriveApp.getFolderById(item.folderId);
-      if (f.isTrashed()) {
-        folderErrors.push('[' + item.label + '] のフォルダがゴミ箱に入っています。');
-      }
+      const data = JSON.parse(jsonFile.getBlob().getDataAsString('UTF-8'));
+      if (data && data.id === recipeId) return sub;
     } catch (err) {
-      folderErrors.push('[' + item.label + '] のフォルダを開けません。URL・IDが正しいか、ご主人アカウントに共有されているか確認してください。');
+      // skip invalid json
     }
-  });
+  }
+  return null;
+}
 
-  if (folderErrors.length > 0) {
-    throw new Error(folderErrors.join(' '));
+// ============================================================
+// 一覧取得 & 高速インデックス (_index.json)
+// ============================================================
+
+function buildListResponse_(forceRebuild) {
+  const rootFolder = getRootFolder_();
+  let migratedCount = 0;
+
+  // 初回v5.0移行チェック：レシピ集に _index.json がまだ無い場合、旧フォルダから1回だけ自動引き継ぎ
+  const hasIndex = Boolean(findFileInFolder_(rootFolder, INDEX_CACHE_FILENAME));
+  if (!hasIndex) {
+    migratedCount = migrateFromLegacyFolder_(rootFolder);
   }
 
-  PropertiesService.getScriptProperties().setProperty(COUPLE_FOLDERS_PROP, JSON.stringify(normalized));
-  const syncResult = syncFromDriveDocs_();
-  return buildListResponse_(syncResult);
-}
-
-function getResolvedWatchFolders_() {
-  const configs = getCoupleFoldersConfig_();
-  const resolved = [];
-
-  configs.forEach(function (cfg) {
-    const entry = {
-      key: cfg.key,
-      label: cfg.label,
-      folderId: cfg.folderId,
-      name: '',
-      url: '',
-      folder: null,
-      error: ''
-    };
-    if (cfg.folderId) {
-      try {
-        const f = DriveApp.getFolderById(cfg.folderId);
-        if (!f.isTrashed()) {
-          entry.folder = f;
-          entry.name = f.getName();
-          entry.url = f.getUrl();
-        } else {
-          entry.error = 'フォルダがゴミ箱にあります';
-        }
-      } catch (err) {
-        entry.error = 'アクセス権がありません（共有設定を確認してください）';
-      }
-    }
-    resolved.push(entry);
-  });
-
-  return resolved;
-}
-
-function buildListResponse_(syncResult) {
-  const dataFolder = getOrCreateDataFolder_();
-  const forceRebuild = Boolean(syncResult && (syncResult.syncedCount > 0 || syncResult.linkedPhotosCount > 0));
-  const recipes = loadAllRecipes_(dataFolder, forceRebuild);
-  const resolved = getResolvedWatchFolders_();
-
+  const recipes = loadAllRecipes_(rootFolder, forceRebuild || migratedCount > 0);
   return {
     status: 'ok',
-    folderUrl: dataFolder.getUrl(),
-    folderName: dataFolder.getName(),
-    coupleFolders: resolved.map(function (r) {
-      return {
-        key: r.key,
-        label: r.label,
-        folderId: r.folderId,
-        name: r.name,
-        url: r.url,
-        error: r.error
-      };
-    }),
-    watchFolders: resolved.filter(function (r) { return Boolean(r.url); }).map(function (r) {
-      return { id: r.folderId, label: r.label, name: r.name, url: r.url };
-    }),
-    syncedCount: (syncResult && syncResult.syncedCount) || 0,
-    linkedPhotosCount: (syncResult && syncResult.linkedPhotosCount) || 0,
-    syncErrors: (syncResult && syncResult.errors) || [],
+    version: '5.0',
+    folderId: rootFolder.getId(),
+    folderName: rootFolder.getName(),
+    folderUrl: rootFolder.getUrl(),
+    migratedCount: migratedCount,
     recipes: recipes
   };
 }
 
-function loadAllRecipes_(folder, forceRebuild) {
+function loadAllRecipes_(rootFolder, forceRebuild) {
   if (!forceRebuild) {
-    const indexFile = findFileInFolder_(folder, INDEX_CACHE_FILENAME);
+    const indexFile = findFileInFolder_(rootFolder, INDEX_CACHE_FILENAME);
     if (indexFile) {
       try {
         const cached = JSON.parse(indexFile.getBlob().getDataAsString('UTF-8'));
-        if (Array.isArray(cached) && cached.length > 0) {
+        if (Array.isArray(cached)) {
           return cached;
         }
       } catch (err) {
@@ -390,60 +322,62 @@ function loadAllRecipes_(folder, forceRebuild) {
       }
     }
   }
-
-  return rebuildIndexCache_(folder);
+  return rebuildIndexCache_(rootFolder);
 }
 
-function rebuildIndexCache_(folder) {
-  const files = folder.getFiles();
+function rebuildIndexCache_(rootFolder) {
+  const folders = rootFolder.getFolders();
   const entries = [];
 
-  while (files.hasNext()) {
-    const file = files.next();
-    const name = file.getName();
-    if (!name.endsWith('.json') || name === IMPORT_LEDGER_FILENAME || name === INDEX_CACHE_FILENAME) continue;
+  while (folders.hasNext()) {
+    const sub = folders.next();
+    if (sub.isTrashed()) continue;
+    const jsonFile = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
+    if (!jsonFile) continue;
 
     try {
-      const text = file.getBlob().getDataAsString('UTF-8');
+      const text = jsonFile.getBlob().getDataAsString('UTF-8');
       const data = JSON.parse(text);
       if (data && data.id) {
+        if (!data.recipeFolderId) data.recipeFolderId = sub.getId();
+        if (!data.recipeFolderUrl) data.recipeFolderUrl = sub.getUrl();
         entries.push({
-          createdMs: file.getDateCreated().getTime(),
+          createdMs: sub.getDateCreated().getTime(),
+          savedAt: String(data.savedAt || ''),
           recipe: data
         });
       }
     } catch (err) {
-      Logger.log('JSON読込スキップ (' + name + '): ' + err.message);
+      Logger.log('recipe.json 読込スキップ (' + sub.getName() + '): ' + err.message);
     }
   }
 
   entries.sort(function (a, b) {
+    if (b.savedAt !== a.savedAt) return b.savedAt.localeCompare(a.savedAt);
     return b.createdMs - a.createdMs;
   });
 
-  const recipes = entries.map(function (item) {
-    return item.recipe;
-  });
-  saveIndexCache_(folder, recipes);
+  const recipes = entries.map(function (e) { return e.recipe; });
+  saveIndexCache_(rootFolder, recipes);
   return recipes;
 }
 
-function saveIndexCache_(folder, recipes) {
+function saveIndexCache_(rootFolder, recipes) {
   try {
     const text = JSON.stringify(recipes);
-    const indexFile = findFileInFolder_(folder, INDEX_CACHE_FILENAME);
+    const indexFile = findFileInFolder_(rootFolder, INDEX_CACHE_FILENAME);
     if (indexFile) {
       indexFile.setContent(text);
     } else {
-      folder.createFile(INDEX_CACHE_FILENAME, text, MimeType.PLAIN_TEXT);
+      rootFolder.createFile(INDEX_CACHE_FILENAME, text, MimeType.PLAIN_TEXT);
     }
   } catch (err) {
     Logger.log('_index.json 保存エラー: ' + err.message);
   }
 }
 
-function upsertIndexCacheItem_(folder, recipe) {
-  const list = loadAllRecipes_(folder, false);
+function upsertIndexCacheItem_(rootFolder, recipe) {
+  const list = loadAllRecipes_(rootFolder, false);
   let found = false;
   const next = list.map(function (item) {
     if (item && item.id === recipe.id) {
@@ -455,21 +389,125 @@ function upsertIndexCacheItem_(folder, recipe) {
   if (!found) {
     next.unshift(recipe);
   }
-  saveIndexCache_(folder, next);
+  saveIndexCache_(rootFolder, next);
 }
 
-function removeIndexCacheItem_(folder, id) {
-  const list = loadAllRecipes_(folder, false);
+function removeIndexCacheItem_(rootFolder, id) {
+  const list = loadAllRecipes_(rootFolder, false);
   const next = list.filter(function (item) {
     return item && item.id !== id;
   });
-  saveIndexCache_(folder, next);
+  saveIndexCache_(rootFolder, next);
 }
 
-function findFileInFolder_(folder, filename) {
-  const it = folder.getFilesByName(filename);
-  return it.hasNext() ? it.next() : null;
+// ============================================================
+// 人間＆Geminiスキル用 Googleドキュメント生成・最新同期
+// ============================================================
+
+function createOrUpdateHumanDoc_(recipeFolder, recipe) {
+  const docTitle = sanitizeDriveName_(recipe.title);
+  let doc = null;
+  let docId = recipe.humanDocId || '';
+
+  if (docId) {
+    try {
+      const f = DriveApp.getFileById(docId);
+      if (!f.isTrashed()) {
+        doc = DocumentApp.openById(docId);
+        if (f.getName() !== docTitle) {
+          f.setName(docTitle);
+        }
+      }
+    } catch (err) {
+      Logger.log('既存Googleドキュメントを開けないため新規作成します: ' + err.message);
+      doc = null;
+    }
+  }
+
+  if (!doc) {
+    doc = DocumentApp.create(docTitle);
+    docId = doc.getId();
+    const docFile = DriveApp.getFileById(docId);
+    docFile.moveTo(recipeFolder);
+  }
+
+  const body = doc.getBody();
+  body.clear();
+
+  // 1. タイトル見出し
+  const firstPara = body.getChild(0).asParagraph();
+  firstPara.setText((recipe.emoji ? recipe.emoji + ' ' : '') + recipe.title);
+  firstPara.setHeading(DocumentApp.ParagraphHeading.HEADING1);
+
+  // 2. メタ情報（Geminiスキルが好み・評価・定番度をすぐ読み取れる形式）
+  const stars = '★'.repeat(recipe.rating || 5) + '☆'.repeat(5 - (recipe.rating || 5));
+  const favText = recipe.isFavorite ? ' ｜ ❤️ お気に入り（家族の定番）' : '';
+  const tagsText = (recipe.tags && recipe.tags.length > 0)
+    ? recipe.tags.map(function (t) { return '#' + t; }).join(' ')
+    : 'なし';
+
+  const metaLines = [
+    'カテゴリ: ' + recipe.category + ' ｜ 調理時間: ' + recipe.cookTime + ' ｜ 人数: ' + recipe.servings,
+    '評価: ' + stars + ' (' + (recipe.rating || 5) + '/5)' + favText,
+    'タグ: ' + tagsText,
+    '出典: ' + (recipe.source || 'Gemini') + ' ｜ 保存日: ' + (recipe.savedAt || '')
+  ];
+  const metaPara = body.appendParagraph(metaLines.join('\n'));
+  metaPara.setSpacingAfter(8);
+
+  // 3. 感想・メモ（好み学習の最重要情報）
+  const memoHead = body.appendParagraph('📝 感想・改善メモ');
+  memoHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+  const memoPara = body.appendParagraph(recipe.memo || '（感想・メモはまだ未記入です）');
+  memoPara.setSpacingAfter(8);
+
+  // 4. 材料テーブル
+  const ingHead = body.appendParagraph('🧺 材料（' + (recipe.servings || '2人分') + '）');
+  ingHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+
+  const ings = Array.isArray(recipe.ingredients) ? recipe.ingredients : [];
+  if (ings.length > 0) {
+    const rows = [['材料', '分量']];
+    ings.forEach(function (ing) {
+      rows.push([String((ing && ing.name) || ''), String((ing && ing.amount) || '適量')]);
+    });
+    const table = body.appendTable(rows);
+    table.setBorderColor('#E7E5E4');
+    const headerRow = table.getRow(0);
+    for (let c = 0; c < headerRow.getNumCells(); c++) {
+      const cell = headerRow.getCell(c);
+      cell.setBackgroundColor('#FFF7ED');
+      cell.editAsText().setBold(true);
+    }
+  } else {
+    body.appendParagraph('（材料は未登録です）');
+  }
+
+  // 5. 作り方
+  const stepHead = body.appendParagraph('🔥 作り方');
+  stepHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+
+  const steps = Array.isArray(recipe.steps) ? recipe.steps : [];
+  if (steps.length > 0) {
+    steps.forEach(function (st) {
+      const item = body.appendListItem(String(st));
+      item.setGlyphType(DocumentApp.GlyphType.NUMBER);
+    });
+  } else {
+    body.appendParagraph('（作り方は未登録です）');
+  }
+
+  doc.saveAndClose();
+
+  return {
+    humanDocId: docId,
+    humanDocUrl: 'https://docs.google.com/document/d/' + docId + '/edit'
+  };
 }
+
+// ============================================================
+// 画像ヘルパー
+// ============================================================
 
 function saveBase64Image_(folder, recipeId, photoDataUrl) {
   const match = String(photoDataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -479,14 +517,9 @@ function saveBase64Image_(folder, recipeId, photoDataUrl) {
   const base64Data = match[2];
   const ext = mimeType.indexOf('png') !== -1 ? 'png' : (mimeType.indexOf('webp') !== -1 ? 'webp' : 'jpg');
   const bytes = Utilities.base64Decode(base64Data);
-  const filename = 'img_' + recipeId + '_' + Date.now() + '.' + ext;
+  const filename = 'photo_' + recipeId + '_' + Date.now() + '.' + ext;
   const blob = Utilities.newBlob(bytes, mimeType, filename);
 
-  return saveBlobImage_(folder, blob, filename);
-}
-
-function saveBlobImage_(folder, blob, filename) {
-  blob.setName(filename);
   const file = folder.createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const fileId = file.getId();
@@ -501,13 +534,18 @@ function trashFileByIdSafe_(fileId) {
   try {
     DriveApp.getFileById(fileId).setTrashed(true);
   } catch (err) {
-    Logger.log('旧ファイルゴミ箱移動スキップ (' + fileId + '): ' + err.message);
+    Logger.log('ファイルゴミ箱移動スキップ (' + fileId + '): ' + err.message);
   }
 }
 
 // ============================================================
 // レシピ CRUD (save / update / delete)
 // ============================================================
+
+function guessEmoji_(category) {
+  const map = { '主菜': '🍳', '副菜': '🥗', '汁物': '🍲', 'ご飯・麺': '🍜', 'スイーツ': '🍮' };
+  return map[category] || '🍽️';
+}
 
 function normalizeRecipe_(input, existing) {
   const now = new Date();
@@ -535,60 +573,107 @@ function normalizeRecipe_(input, existing) {
     isFavorite: input.isFavorite !== undefined ? Boolean(input.isFavorite) : Boolean(base.isFavorite),
     memo: String(input.memo !== undefined ? input.memo : (base.memo || '')).trim(),
     source: String(input.source !== undefined ? input.source : (base.source || 'Gemini')).trim(),
-    author: String(input.author !== undefined ? input.author : (base.author || '')).trim(),
-    sourceDocId: input.sourceDocId !== undefined ? input.sourceDocId : (base.sourceDocId || ''),
-    sourceDocUrl: input.sourceDocUrl !== undefined ? input.sourceDocUrl : (base.sourceDocUrl || ''),
+    recipeFolderId: input.recipeFolderId !== undefined ? input.recipeFolderId : (base.recipeFolderId || ''),
+    recipeFolderUrl: input.recipeFolderUrl !== undefined ? input.recipeFolderUrl : (base.recipeFolderUrl || ''),
+    humanDocId: input.humanDocId !== undefined ? input.humanDocId : (base.humanDocId || ''),
+    humanDocUrl: input.humanDocUrl !== undefined ? input.humanDocUrl : (base.humanDocUrl || ''),
     photoUrl: input.photoUrl !== undefined ? input.photoUrl : (base.photoUrl || ''),
     photoFileId: input.photoFileId !== undefined ? input.photoFileId : (base.photoFileId || ''),
     savedAt: input.savedAt || base.savedAt || dateStr
   };
 }
 
+function writeRecipeJsonToFolder_(recipeFolder, recipe) {
+  const jsonText = JSON.stringify(recipe, null, 2);
+  const existingFile = findFileInFolder_(recipeFolder, RECIPE_JSON_FILENAME);
+  if (existingFile) {
+    existingFile.setContent(jsonText);
+  } else {
+    recipeFolder.createFile(RECIPE_JSON_FILENAME, jsonText, MimeType.PLAIN_TEXT);
+  }
+}
+
 function saveRecipe_(raw) {
-  const folder = getOrCreateDataFolder_();
+  const rootFolder = getRootFolder_();
   const recipe = normalizeRecipe_(raw, null);
 
+  // 1. レシピタイトル名の専用フォルダを「レシピ集」配下に作成
+  const recipeFolder = createUniqueRecipeFolder_(rootFolder, recipe.title);
+  recipe.recipeFolderId = recipeFolder.getId();
+  recipe.recipeFolderUrl = recipeFolder.getUrl();
+
+  // 2. 写真添付があればレシピ専用フォルダ内に保存
   if (raw.photoDataUrl) {
-    const img = saveBase64Image_(folder, recipe.id, raw.photoDataUrl);
+    const img = saveBase64Image_(recipeFolder, recipe.id, raw.photoDataUrl);
     if (img) {
       recipe.photoUrl = img.photoUrl;
       recipe.photoFileId = img.photoFileId;
     }
   }
 
-  const filename = recipe.id + '.json';
-  const existingFile = findFileInFolder_(folder, filename);
-  const jsonText = JSON.stringify(recipe, null, 2);
-
-  if (existingFile) {
-    existingFile.setContent(jsonText);
-  } else {
-    folder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
+  // 3. 人間＆Geminiスキル用のGoogleドキュメントを作成
+  let docWarning = '';
+  try {
+    const docInfo = createOrUpdateHumanDoc_(recipeFolder, recipe);
+    recipe.humanDocId = docInfo.humanDocId;
+    recipe.humanDocUrl = docInfo.humanDocUrl;
+  } catch (err) {
+    docWarning = 'Googleドキュメント作成スキップ: ' + err.message;
+    Logger.log(docWarning);
   }
-  upsertIndexCacheItem_(folder, recipe);
 
-  return { status: 'ok', recipe: recipe, folderUrl: folder.getUrl() };
+  // 4. アプリ管理用の recipe.json を同じフォルダへ保存
+  writeRecipeJsonToFolder_(recipeFolder, recipe);
+
+  // 5. 高速一覧インデックスを更新
+  upsertIndexCacheItem_(rootFolder, recipe);
+
+  return {
+    status: 'ok',
+    recipe: recipe,
+    folderUrl: rootFolder.getUrl(),
+    docWarning: docWarning
+  };
 }
 
 function updateRecipe_(raw) {
   if (!raw || !raw.id) {
     throw new Error('更新対象のレシピIDが指定されていません。');
   }
-  const folder = getOrCreateDataFolder_();
-  const filename = raw.id + '.json';
-  const file = findFileInFolder_(folder, filename);
+  const rootFolder = getRootFolder_();
 
-  let existing = null;
-  if (file) {
-    existing = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+  // キャッシュからヒントとなるフォルダIDを取得
+  const cachedList = loadAllRecipes_(rootFolder, false);
+  const cachedMatch = cachedList.find(function (r) { return r && r.id === raw.id; }) || null;
+  let recipeFolder = findRecipeFolderById_(rootFolder, raw.id, raw.recipeFolderId || (cachedMatch && cachedMatch.recipeFolderId));
+
+  let existing = cachedMatch;
+  if (recipeFolder) {
+    const jsonFile = findFileInFolder_(recipeFolder, RECIPE_JSON_FILENAME);
+    if (jsonFile) {
+      try {
+        existing = JSON.parse(jsonFile.getBlob().getDataAsString('UTF-8'));
+      } catch (err) {
+        // fallback to cachedMatch
+      }
+    }
   }
 
   const recipe = normalizeRecipe_(raw, existing);
 
-  // 新しい画像が渡された場合は保存し、古い画像をゴミ箱へ
+  if (!recipeFolder) {
+    recipeFolder = createUniqueRecipeFolder_(rootFolder, recipe.title);
+  } else if (existing && existing.title !== recipe.title) {
+    renameFolderUniquely_(rootFolder, recipeFolder, recipe.title);
+  }
+
+  recipe.recipeFolderId = recipeFolder.getId();
+  recipe.recipeFolderUrl = recipeFolder.getUrl();
+
+  // 写真の更新・削除
   if (raw.photoDataUrl) {
     const oldPhotoId = existing && existing.photoFileId;
-    const img = saveBase64Image_(folder, recipe.id, raw.photoDataUrl);
+    const img = saveBase64Image_(recipeFolder, recipe.id, raw.photoDataUrl);
     if (img) {
       recipe.photoUrl = img.photoUrl;
       recipe.photoFileId = img.photoFileId;
@@ -604,790 +689,112 @@ function updateRecipe_(raw) {
     recipe.photoFileId = '';
   }
 
-  const jsonText = JSON.stringify(recipe, null, 2);
-  if (file) {
-    file.setContent(jsonText);
-  } else {
-    folder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
+  // 人間＆Geminiスキル用のGoogleドキュメントも最新内容へ同期更新
+  let docWarning = '';
+  try {
+    const docInfo = createOrUpdateHumanDoc_(recipeFolder, recipe);
+    recipe.humanDocId = docInfo.humanDocId;
+    recipe.humanDocUrl = docInfo.humanDocUrl;
+  } catch (err) {
+    docWarning = 'Googleドキュメント更新スキップ: ' + err.message;
+    Logger.log(docWarning);
   }
-  upsertIndexCacheItem_(folder, recipe);
 
-  return { status: 'ok', recipe: recipe };
+  writeRecipeJsonToFolder_(recipeFolder, recipe);
+  upsertIndexCacheItem_(rootFolder, recipe);
+
+  return {
+    status: 'ok',
+    recipe: recipe,
+    folderUrl: rootFolder.getUrl(),
+    docWarning: docWarning
+  };
 }
 
 function deleteRecipe_(id) {
   if (!id) {
     throw new Error('削除対象のレシピIDが指定されていません。');
   }
-  const folder = getOrCreateDataFolder_();
-  const file = findFileInFolder_(folder, id + '.json');
+  const rootFolder = getRootFolder_();
+  const cachedList = loadAllRecipes_(rootFolder, false);
+  const cachedMatch = cachedList.find(function (r) { return r && r.id === id; }) || null;
+  const recipeFolder = findRecipeFolderById_(rootFolder, id, cachedMatch && cachedMatch.recipeFolderId);
 
-  if (file) {
-    try {
-      const data = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
-      if (data && data.photoFileId) {
-        trashFileByIdSafe_(data.photoFileId);
-      }
-    } catch (err) {
-      Logger.log('削除前JSON読込エラー: ' + err.message);
-    }
-    file.setTrashed(true);
+  if (recipeFolder) {
+    recipeFolder.setTrashed(true);
   }
-  removeIndexCacheItem_(folder, id);
+  removeIndexCacheItem_(rootFolder, id);
 
   return { status: 'ok', deletedId: id };
 }
 
 // ============================================================
-// Googleドキュメント自動取り込みエンジン（API課金ゼロ・完全無料）
+// 旧フォルダ「おいしかったレシピ帳_データ」からの安全なデータ引き継ぎ
 // ============================================================
 
-function loadImportLedger_(dataFolder) {
-  const file = findFileInFolder_(dataFolder, IMPORT_LEDGER_FILENAME);
-  if (!file) return {};
-  try {
-    return JSON.parse(file.getBlob().getDataAsString('UTF-8')) || {};
-  } catch (err) {
-    return {};
-  }
-}
+function migrateFromLegacyFolder_(rootFolder) {
+  const legacyIt = DriveApp.getFoldersByName(LEGACY_DATA_FOLDER_NAME);
+  if (!legacyIt.hasNext()) return 0;
+  const legacyFolder = legacyIt.next();
+  if (legacyFolder.getId() === rootFolder.getId()) return 0;
 
-function saveImportLedger_(dataFolder, ledger) {
-  const text = JSON.stringify(ledger, null, 2);
-  const file = findFileInFolder_(dataFolder, IMPORT_LEDGER_FILENAME);
-  if (file) {
-    file.setContent(text);
-  } else {
-    dataFolder.createFile(IMPORT_LEDGER_FILENAME, text, MimeType.PLAIN_TEXT);
-  }
-}
-
-/**
- * 指定フォルダ内のGoogleドキュメント・Markdown/テキスト（＋同フォルダの料理画像）を自動取り込み
- */
-function syncFromDriveDocs_() {
-  const dataFolder = getOrCreateDataFolder_();
-  const ledger = loadImportLedger_(dataFolder);
-  if (!ledger._linkedImages || typeof ledger._linkedImages !== 'object') {
-    ledger._linkedImages = {};
-  }
-  const resolvedFolders = getResolvedWatchFolders_();
-
-  let syncedCount = 0;
-  let linkedPhotosCount = 0;
-  const errors = [];
-  let ledgerDirty = false;
-  const seenDocIds = {};
-
-  resolvedFolders.forEach(function (entry) {
-    if (!entry.folder) {
-      if (entry.folderId && entry.error) {
-        errors.push('[' + entry.label + '] ' + entry.error);
-      }
-      return;
+  // すでにレシピ集配下に存在するレシピIDを収集
+  const existingIds = {};
+  const existingFolders = rootFolder.getFolders();
+  while (existingFolders.hasNext()) {
+    const sub = existingFolders.next();
+    if (sub.isTrashed()) continue;
+    const jf = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
+    if (!jf) continue;
+    try {
+      const d = JSON.parse(jf.getBlob().getDataAsString('UTF-8'));
+      if (d && d.id) existingIds[d.id] = true;
+    } catch (err) {
+      // skip
     }
-
-    // 同じフォルダ内の画像ファイルを収集（すでに別レシピへ紐付け済みの画像は除外）
-    const folderImages = collectImagesInFolder_(entry.folder, ledger._linkedImages);
-
-    const files = entry.folder.getFiles();
-    while (files.hasNext()) {
-      const file = files.next();
-      if (file.isTrashed()) continue;
-      const mime = file.getMimeType() || '';
-      const name = file.getName() || '';
-      const isGoogleDoc = (mime === MimeType.GOOGLE_DOCS);
-      const isTextDoc = (!isGoogleDoc && (mime === 'text/plain' || mime === 'text/markdown' || /\.(md|txt)$/i.test(name)));
-      if (!isGoogleDoc && !isTextDoc) continue;
-
-      const docId = file.getId();
-      if (seenDocIds[docId]) continue;
-      seenDocIds[docId] = true;
-
-      const lastUpdated = file.getLastUpdated().getTime();
-      const record = ledger[docId];
-
-      // すでに同じ更新日時で取り込み済みならスキップ（あとから置かれた画像は下のフェーズで自動紐付け）
-      if (record && record.lastUpdated === lastUpdated) {
-        continue;
-      }
-
-      try {
-        const importRes = isGoogleDoc
-          ? importSingleGoogleDoc_(file, dataFolder, record, '', folderImages, ledger._linkedImages)
-          : importSingleTextFile_(file, dataFolder, record, '', folderImages, ledger._linkedImages);
-
-        if (importRes.savedIds.length > 0) {
-          ledger[docId] = {
-            lastUpdated: lastUpdated,
-            createdMs: file.getDateCreated().getTime(),
-            title: name,
-            recipeIds: importRes.savedIds,
-            importedAt: new Date().toISOString()
-          };
-          ledgerDirty = true;
-          syncedCount += importRes.savedIds.length;
-          linkedPhotosCount += importRes.linkedPhotos;
-        }
-      } catch (err) {
-        errors.push('[' + entry.label + '] ' + name + ': ' + err.message);
-        Logger.log('取り込みエラー (' + name + '): ' + err.message);
-      }
-    }
-
-    // フェーズ2: あとから同じフォルダに入れられた画像ファイルを、写真未設定のレシピへ自動紐付け
-    const extraLinked = attachLooseFolderImages_(dataFolder, folderImages, ledger);
-    if (extraLinked > 0) {
-      linkedPhotosCount += extraLinked;
-      ledgerDirty = true;
-    }
-  });
-
-  if (ledgerDirty) {
-    saveImportLedger_(dataFolder, ledger);
-    rebuildIndexCache_(dataFolder);
   }
 
-  return { syncedCount: syncedCount, linkedPhotosCount: linkedPhotosCount, errors: errors };
-}
-
-/**
- * あとからフォルダへ入れられた未紐付け画像を、写真未設定の既存レシピへ自動紐付け
- */
-function attachLooseFolderImages_(dataFolder, folderImages, ledger) {
-  const unusedImages = (folderImages || []).filter(function (img) {
-    return !img.used && !ledger._linkedImages[img.id];
-  });
-  if (unusedImages.length === 0) return 0;
-
-  const allRecipes = loadAllRecipes_(dataFolder, false);
-  const photoMissing = allRecipes.filter(function (r) {
-    return r && r.id && !r.photoUrl && !r.photoFileId;
-  });
-  if (photoMissing.length === 0) return 0;
-
-  let linked = 0;
-
-  photoMissing.forEach(function (recipe) {
-    const recLedger = recipe.sourceDocId ? ledger[recipe.sourceDocId] : null;
-    const refCreatedMs = (recLedger && recLedger.createdMs) ? recLedger.createdMs : Date.now();
-    const allowSingleFallback = (photoMissing.length === 1 && unusedImages.filter(function (i) { return !i.used; }).length === 1);
-
-    const matched = findMatchingFolderImage_(unusedImages, recipe.title, (recLedger && recLedger.title) || recipe.title, refCreatedMs, allowSingleFallback);
-    if (!matched) return;
+  let migrated = 0;
+  const files = legacyFolder.getFiles();
+  while (files.hasNext()) {
+    const file = files.next();
+    const name = file.getName();
+    if (!name.endsWith('.json') || name === INDEX_CACHE_FILENAME || name === '_imported_docs.json') continue;
 
     try {
-      const blob = matched.getBlob();
-      const mime = blob.getContentType() || 'image/jpeg';
-      const ext = mime.indexOf('png') !== -1 ? 'png' : 'jpg';
-      const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipe.id + '_' + Date.now() + '.' + ext);
-      recipe.photoUrl = imgResult.photoUrl;
-      recipe.photoFileId = imgResult.photoFileId;
+      const legacyData = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
+      if (!legacyData || !legacyData.id || existingIds[legacyData.id]) continue;
 
-      const file = findFileInFolder_(dataFolder, recipe.id + '.json');
-      if (file) {
-        file.setContent(JSON.stringify(recipe, null, 2));
+      const recipe = normalizeRecipe_(legacyData, null);
+      recipe.recipeFolderId = '';
+      recipe.recipeFolderUrl = '';
+      recipe.humanDocId = '';
+      recipe.humanDocUrl = '';
+
+      const recipeFolder = createUniqueRecipeFolder_(rootFolder, recipe.title);
+      recipe.recipeFolderId = recipeFolder.getId();
+      recipe.recipeFolderUrl = recipeFolder.getUrl();
+
+      try {
+        const docInfo = createOrUpdateHumanDoc_(recipeFolder, recipe);
+        recipe.humanDocId = docInfo.humanDocId;
+        recipe.humanDocUrl = docInfo.humanDocUrl;
+      } catch (docErr) {
+        Logger.log('移行時ドキュメント作成スキップ (' + recipe.title + '): ' + docErr.message);
       }
-      ledger._linkedImages[matched.getId()] = recipe.id;
-      linked++;
+
+      writeRecipeJsonToFolder_(recipeFolder, recipe);
+      existingIds[recipe.id] = true;
+      migrated++;
     } catch (err) {
-      Logger.log('後入れ画像紐付けエラー (' + matched.getName() + '): ' + err.message);
-    }
-  });
-
-  return linked;
-}
-
-/**
- * 指定フォルダ内の画像ファイル一覧を収集
- */
-function collectImagesInFolder_(folder, linkedMap) {
-  const imgs = [];
-  const files = folder.getFiles();
-  while (files.hasNext()) {
-    const f = files.next();
-    if (f.isTrashed()) continue;
-    const mime = f.getMimeType() || '';
-    const id = f.getId();
-    if (linkedMap && linkedMap[id]) continue;
-    if (mime.indexOf('image/') === 0) {
-      imgs.push({
-        file: f,
-        id: id,
-        name: f.getName(),
-        baseName: f.getName().replace(/\.[^.]+$/, '').toLowerCase(),
-        createdMs: f.getDateCreated().getTime(),
-        used: false
-      });
-    }
-  }
-  // 新しい画像を優先チェックできるよう降順ソート
-  imgs.sort(function (a, b) { return b.createdMs - a.createdMs; });
-  return imgs;
-}
-
-/**
- * 同フォルダ内の画像ファイルからレシピに合いそうな画像を自動マッチング
- * 1) ファイル名一致  2) 作成時刻が前後24時間以内  3) 未設定レシピ1件＆未紐付け画像1枚なら確定紐付け
- */
-function findMatchingFolderImage_(folderImages, recipeTitle, docTitle, docCreatedMs, allowSingleFallback) {
-  if (!folderImages || folderImages.length === 0) return null;
-  const titleKey = String(recipeTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
-  const docKey = String(docTitle || '').replace(/[\s　・!！?？]/g, '').toLowerCase();
-
-  // 1. ファイル名に料理名またはドキュメント名の一部が一致する画像を優先
-  for (let i = 0; i < folderImages.length; i++) {
-    const img = folderImages[i];
-    if (img.used) continue;
-    const key = img.baseName.replace(/[\s　・!！?？_-]/g, '');
-    if (key.length >= 2 && (titleKey.indexOf(key) !== -1 || key.indexOf(titleKey) !== -1 || docKey.indexOf(key) !== -1)) {
-      img.used = true;
-      return img.file;
+      Logger.log('旧レシピ移行スキップ (' + name + '): ' + err.message);
     }
   }
 
-  // 2. ドキュメント作成時刻の前後24時間以内に同じフォルダへ置かれた画像を紐付け
-  let best = null;
-  let bestDiff = 24 * 60 * 60 * 1000;
-  for (let i = 0; i < folderImages.length; i++) {
-    const img = folderImages[i];
-    if (img.used) continue;
-    const diff = Math.abs(img.createdMs - docCreatedMs);
-    if (diff <= bestDiff) {
-      bestDiff = diff;
-      best = img;
-    }
+  if (migrated > 0) {
+    rebuildIndexCache_(rootFolder);
   }
-  if (best) {
-    best.used = true;
-    return best.file;
-  }
-
-  // 3. 写真未設定レシピ1件に対して未紐付け画像が1枚だけなら迷わず紐付け
-  if (allowSingleFallback) {
-    for (let i = 0; i < folderImages.length; i++) {
-      if (!folderImages[i].used) {
-        folderImages[i].used = true;
-        return folderImages[i].file;
-      }
-    }
-  }
-
-  return null;
-}
-
-/**
- * フォルダ内のMarkdown / テキストファイル（.md / .txt）を解析して保存
- */
-function importSingleTextFile_(file, dataFolder, prevRecord, autoAuthor, folderImages, linkedImagesMap) {
-  const docId = file.getId();
-  const docUrl = file.getUrl();
-  const docName = file.getName().replace(/\.(md|txt)$/i, '');
-  const docCreatedMs = file.getDateCreated().getTime();
-  const rawText = file.getBlob().getDataAsString('UTF-8');
-
-  const parsedRecipes = parsePlainTextRecipes_(rawText, docName);
-  if (parsedRecipes.length === 0) return { savedIds: [], linkedPhotos: 0 };
-
-  const savedIds = [];
-  let linkedPhotos = 0;
-  const prevIds = (prevRecord && prevRecord.recipeIds) || [];
-
-  parsedRecipes.forEach(function (parsed, idx) {
-    const recipeId = prevIds[idx] || ('doc-' + docId.substring(0, 12) + (idx > 0 ? ('-' + (idx + 1)) : ''));
-    const existingFile = findFileInFolder_(dataFolder, recipeId + '.json');
-    let existing = null;
-    if (existingFile) {
-      try { existing = JSON.parse(existingFile.getBlob().getDataAsString('UTF-8')); } catch (err) { existing = null; }
-    }
-
-    let photoUrl = (existing && existing.photoUrl) || '';
-    let photoFileId = (existing && existing.photoFileId) || '';
-
-    if (!photoFileId && folderImages && folderImages.length > 0) {
-      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs, parsedRecipes.length === 1);
-      if (matchedFile) {
-        try {
-          const blob = matchedFile.getBlob();
-          const mime = blob.getContentType() || 'image/jpeg';
-          const ext = mime.indexOf('png') !== -1 ? 'png' : 'jpg';
-          const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
-          photoUrl = imgResult.photoUrl;
-          photoFileId = imgResult.photoFileId;
-          if (linkedImagesMap) linkedImagesMap[matchedFile.getId()] = recipeId;
-          linkedPhotos++;
-        } catch (err) {
-          Logger.log('フォルダ画像コピー失敗: ' + err.message);
-        }
-      }
-    }
-
-    const merged = normalizeRecipe_({
-      id: recipeId,
-      title: parsed.title,
-      category: parsed.category || guessCategory_(parsed.title, parsed.tags),
-      cookTime: parsed.cookTime || '15分',
-      servings: parsed.servings || '2人分',
-      emoji: parsed.emoji || guessEmoji_(parsed.category || guessCategory_(parsed.title, parsed.tags)),
-      tags: parsed.tags && parsed.tags.length > 0 ? parsed.tags : extractAutoTags_(parsed.title, parsed.ingredients),
-      ingredients: parsed.ingredients,
-      steps: parsed.steps,
-      rating: existing ? existing.rating : (parsed.rating || 5),
-      isFavorite: existing ? existing.isFavorite : false,
-      memo: (existing && existing.memo) ? existing.memo : (parsed.memo || ''),
-      source: parsed.source || 'Gemini',
-      author: parsed.author || autoAuthor || '',
-      sourceDocId: docId,
-      sourceDocUrl: docUrl,
-      photoUrl: photoUrl,
-      photoFileId: photoFileId,
-      savedAt: (existing && existing.savedAt) || Utilities.formatDate(file.getDateCreated(), Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy/MM/dd')
-    }, existing);
-
-    const filename = merged.id + '.json';
-    const jsonText = JSON.stringify(merged, null, 2);
-    if (existingFile) existingFile.setContent(jsonText);
-    else dataFolder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
-
-    savedIds.push(merged.id);
-  });
-
-  return { savedIds: savedIds, linkedPhotos: linkedPhotos };
-}
-
-function parsePlainTextRecipes_(rawText, fallbackTitle) {
-  let targetText = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-
-  // コードブロック（```text 〜 ```）が含まれる場合は内側を優先抽出
-  const fenceMatches = [];
-  const fenceRe = /```(?:[a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
-  let fm;
-  while ((fm = fenceRe.exec(targetText)) !== null) {
-    if (fm[1] && fm[1].trim()) fenceMatches.push(fm[1].trim());
-  }
-  if (fenceMatches.length > 0) {
-    targetText = fenceMatches.find(function (b) {
-      return /\[レシピ帳\]|【レシピ帳】|\[材料\]|\[作り方\]|材料/.test(b);
-    }) || fenceMatches[0];
-  }
-
-  const lines = targetText.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-  const current = createEmptyParsed_(cleanRecipeTitle_(fallbackTitle));
-  let mode = 'meta';
-
-  lines.forEach(function (line) {
-    if (/^```/.test(line)) return;
-    if (/^[-ー=＝_*＊]{3,}$/.test(line) || /^\|[\s:-]+\|/.test(line)) return;
-    const secClean = line.replace(/^[#＃\s・●■◆【\[]+/, '').replace(/[】\]：:\s]+$/, '');
-    if (/^(材料|食材|用意するもの)/.test(secClean) && line.length <= 24) { mode = 'ingredients'; return; }
-    if (/^(作り方|手順|調理手順|つくり方)/.test(secClean) && line.length <= 24) { mode = 'steps'; return; }
-    if (/^(メモ|ポイント|コツ|感想)/.test(secClean) && line.length <= 24) { mode = 'memo'; return; }
-
-    if (/^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(line) || /^#\s+/.test(line)) {
-      const cleaned = cleanRecipeTitle_(line);
-      if (cleaned) current.title = cleaned;
-      return;
-    }
-
-    const meta = line.match(/^(?:[-・*•]\s*)?(カテゴリ|カテゴリー|調理時間|時間|人数|絵文字|評価|星|タグ|出典|ソース|登録者|作成者|メモ|感想|ポイント)\s*[:：]\s*(.+)$/);
-    if (meta) {
-      const k = meta[1], v = meta[2].trim();
-      if (k === 'カテゴリ' || k === 'カテゴリー') { if (VALID_CATEGORIES.indexOf(v) !== -1) current.category = v; }
-      else if (k === '調理時間' || k === '時間') current.cookTime = v;
-      else if (k === '人数') current.servings = v;
-      else if (k === '絵文字') current.emoji = v;
-      else if (k === '評価' || k === '星') { const m = v.match(/[1-5]/); if (m) current.rating = Number(m[0]); }
-      else if (k === 'タグ') current.tags = v.split(/[、,，\s#＃]+/).filter(Boolean);
-      else if (k === '出典' || k === 'ソース') current.source = v;
-      else if (k === '登録者' || k === '作成者') current.author = v;
-      else if (k === 'メモ' || k === '感想' || k === 'ポイント') current.memo = current.memo ? (current.memo + '\n' + v) : v;
-      return;
-    }
-
-    if (line.indexOf('|') === 0 && line.lastIndexOf('|') === line.length - 1) {
-      const cols = line.slice(1, -1).split('|').map(function (c) { return c.trim(); });
-      if (cols.length >= 2 && cols[0] && !/^(材料|食材)$/.test(cols[0])) {
-        current.ingredients.push({ name: cols[0], amount: cols[1] || '適量' });
-      }
-      return;
-    }
-
-    if (mode === 'ingredients') {
-      const ing = parseIngredientLine_(line);
-      if (ing) current.ingredients.push(ing);
-    } else if (mode === 'steps') {
-      const step = line.replace(/^(?:ステップ|Step|STEP)?\s*[0-9０-９]+[\.\)）:：\s]+/, '').trim();
-      if (step) current.steps.push(step);
-    } else if (mode === 'memo') {
-      current.memo = current.memo ? (current.memo + '\n' + line) : line;
-    }
-  });
-
-  if (current.ingredients.length === 0 && current.steps.length === 0) return [];
-  return [current];
-}
-
-/**
- * 1つのGoogleドキュメントを解析してレシピJSON（＋埋め込み画像 or 同フォルダ画像）として保存
- */
-function importSingleGoogleDoc_(file, dataFolder, prevRecord, folderAuthorLabel, folderImages, linkedImagesMap) {
-  const docId = file.getId();
-  const docUrl = file.getUrl();
-  const docName = file.getName();
-  const docCreatedMs = file.getDateCreated().getTime();
-  const doc = DocumentApp.openById(docId);
-  const body = doc.getBody();
-
-  const inlineImages = body.getImages();
-  const parsedRecipes = parseGoogleDocBody_(body, docName);
-  if (parsedRecipes.length === 0) return { savedIds: [], linkedPhotos: 0 };
-
-  const savedIds = [];
-  let linkedPhotos = 0;
-  const prevIds = (prevRecord && prevRecord.recipeIds) || [];
-
-  parsedRecipes.forEach(function (parsed, idx) {
-    const recipeId = prevIds[idx] || ('doc-' + docId.substring(0, 12) + (idx > 0 ? ('-' + (idx + 1)) : ''));
-    const existingFile = findFileInFolder_(dataFolder, recipeId + '.json');
-    let existing = null;
-    if (existingFile) {
-      try {
-        existing = JSON.parse(existingFile.getBlob().getDataAsString('UTF-8'));
-      } catch (err) {
-        existing = null;
-      }
-    }
-
-    let photoUrl = (existing && existing.photoUrl) || '';
-    let photoFileId = (existing && existing.photoFileId) || '';
-
-    // 1) ドキュメント内埋め込み画像があれば抽出
-    const targetImg = inlineImages[idx] || (idx === 0 ? inlineImages[0] : null);
-    if (targetImg && !photoFileId) {
-      try {
-        const blob = targetImg.getBlob();
-        const mime = blob.getContentType() || 'image/png';
-        const ext = mime.indexOf('jpeg') !== -1 || mime.indexOf('jpg') !== -1 ? 'jpg' : 'png';
-        const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
-        photoUrl = imgResult.photoUrl;
-        photoFileId = imgResult.photoFileId;
-        linkedPhotos++;
-      } catch (err) {
-        Logger.log('埋め込み画像抽出失敗 (' + docName + '): ' + err.message);
-      }
-    }
-
-    // 2) 埋め込み画像がなければ、同じフォルダに置かれた画像ファイルから自動マッチング
-    if (!photoFileId && folderImages && folderImages.length > 0) {
-      const matchedFile = findMatchingFolderImage_(folderImages, parsed.title, docName, docCreatedMs, parsedRecipes.length === 1);
-      if (matchedFile) {
-        try {
-          const blob = matchedFile.getBlob();
-          const mime = blob.getContentType() || 'image/jpeg';
-          const ext = mime.indexOf('png') !== -1 ? 'png' : 'jpg';
-          const imgResult = saveBlobImage_(dataFolder, blob, 'img_' + recipeId + '_' + Date.now() + '.' + ext);
-          photoUrl = imgResult.photoUrl;
-          photoFileId = imgResult.photoFileId;
-          if (linkedImagesMap) linkedImagesMap[matchedFile.getId()] = recipeId;
-          linkedPhotos++;
-        } catch (err) {
-          Logger.log('フォルダ画像コピー失敗 (' + matchedFile.getName() + '): ' + err.message);
-        }
-      }
-    }
-
-    const merged = normalizeRecipe_({
-      id: recipeId,
-      title: parsed.title,
-      category: parsed.category || guessCategory_(parsed.title, parsed.tags),
-      cookTime: parsed.cookTime || '15分',
-      servings: parsed.servings || '2人分',
-      emoji: parsed.emoji || guessEmoji_(parsed.category || guessCategory_(parsed.title, parsed.tags)),
-      tags: parsed.tags && parsed.tags.length > 0 ? parsed.tags : extractAutoTags_(parsed.title, parsed.ingredients),
-      ingredients: parsed.ingredients,
-      steps: parsed.steps,
-      rating: existing ? existing.rating : (parsed.rating || 5),
-      isFavorite: existing ? existing.isFavorite : false,
-      memo: (existing && existing.memo) ? existing.memo : (parsed.memo || ''),
-      source: parsed.source || 'Gemini',
-      author: parsed.author || folderAuthorLabel || '',
-      sourceDocId: docId,
-      sourceDocUrl: docUrl,
-      photoUrl: photoUrl,
-      photoFileId: photoFileId,
-      savedAt: (existing && existing.savedAt) || Utilities.formatDate(file.getDateCreated(), Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy/MM/dd')
-    }, existing);
-
-    const filename = merged.id + '.json';
-    const jsonText = JSON.stringify(merged, null, 2);
-    if (existingFile) {
-      existingFile.setContent(jsonText);
-    } else {
-      dataFolder.createFile(filename, jsonText, MimeType.PLAIN_TEXT);
-    }
-
-    savedIds.push(merged.id);
-  });
-
-  return { savedIds: savedIds, linkedPhotos: linkedPhotos };
-}
-
-/**
- * Googleドキュメントの要素（見出し・箇条書き・表・段落）を解析しレシピ配列を返す
- * - 専用Gemフォーマット（# [レシピ帳] ...）に完全対応
- * - 通常のGeminiエクスポート（例: 塩ちゃんこ鍋の締めレシピ）にも対応
- */
-function parseGoogleDocBody_(body, fallbackTitle) {
-  const numChildren = body.getNumChildren();
-  const blocks = [];
-
-  for (let i = 0; i < numChildren; i++) {
-    const child = body.getChild(i);
-    const type = child.getType();
-
-    if (type === DocumentApp.ElementType.PARAGRAPH) {
-      const p = child.asParagraph();
-      const text = p.getText().trim();
-      if (!text) continue;
-      blocks.push({
-        type: 'paragraph',
-        heading: p.getHeading(),
-        text: text
-      });
-    } else if (type === DocumentApp.ElementType.LIST_ITEM) {
-      const li = child.asListItem();
-      const text = li.getText().trim();
-      if (!text) continue;
-      const glyph = li.getGlyphType();
-      const isNumbered = (
-        glyph === DocumentApp.GlyphType.NUMBER ||
-        glyph === DocumentApp.GlyphType.LATIN_LOWER ||
-        glyph === DocumentApp.GlyphType.LATIN_UPPER ||
-        glyph === DocumentApp.GlyphType.ROMAN_LOWER ||
-        glyph === DocumentApp.GlyphType.ROMAN_UPPER
-      );
-      blocks.push({
-        type: 'list',
-        isNumbered: isNumbered,
-        text: text
-      });
-    } else if (type === DocumentApp.ElementType.TABLE) {
-      const table = child.asTable();
-      const rows = [];
-      for (let r = 0; r < table.getNumRows(); r++) {
-        const row = table.getRow(r);
-        const cells = [];
-        for (let c = 0; c < row.getNumCells(); c++) {
-          cells.push(row.getCell(c).getText().trim());
-        }
-        rows.push(cells);
-      }
-      blocks.push({ type: 'table', rows: rows });
-    }
-  }
-
-  // セクション分割（複数レシピ入りのDocに対応）
-  const recipes = [];
-  let current = createEmptyParsed_(cleanRecipeTitle_(fallbackTitle));
-  let mode = 'meta'; // 'meta' | 'ingredients' | 'steps' | 'memo'
-
-  function hasRecipeContent(r) {
-    return (r.ingredients && r.ingredients.length > 0) || (r.steps && r.steps.length > 0);
-  }
-
-  function isSectionHeading(text) {
-    const normalized = text.replace(/^[#＃\s・●■◆【\[]+/, '').replace(/[】\]：:\s]+$/, '');
-    if (/^(材料|食材|用意するもの|材料一覧)/.test(normalized)) return 'ingredients';
-    if (/^(作り方|手順|調理手順|つくり方|レシピ手順)/.test(normalized)) return 'steps';
-    if (/^(メモ|ポイント|コツ|感想|アレンジ)/.test(normalized)) return 'memo';
-    return null;
-  }
-
-  blocks.forEach(function (b) {
-    if (b.type === 'table') {
-      // 表は材料テーブルとして取り込む
-      b.rows.forEach(function (cells, rowIdx) {
-        if (cells.length < 2) return;
-        const c0 = cells[0].trim();
-        const c1 = cells[1].trim();
-        if (!c0) return;
-        // ヘッダー行スキップ
-        if (rowIdx === 0 && /^(材料|食材|品目|項目)$/.test(c0)) return;
-        current.ingredients.push({ name: c0, amount: c1 || '適量' });
-      });
-      return;
-    }
-
-    const text = b.text;
-
-    // コードブロック境界行・水平線や区切り文字
-    if (/^```/.test(text)) return;
-    if (/^[-ー=＝_*＊]{3,}$/.test(text)) return;
-
-    // 1. セクション見出し判定（材料 / 作り方 / メモ）
-    const sec = isSectionHeading(text);
-    if (sec && text.length <= 24) {
-      mode = sec;
-      return;
-    }
-
-    // 2. 新しいレシピタイトル判定
-    const isMarkedTitle = /^(?:#+\s*)?(\[レシピ帳\]|【レシピ帳】)/.test(text);
-    const isMajorHeading = (
-      b.type === 'paragraph' && (
-        b.heading === DocumentApp.ParagraphHeading.TITLE ||
-        b.heading === DocumentApp.ParagraphHeading.HEADING1 ||
-        b.heading === DocumentApp.ParagraphHeading.HEADING2
-      )
-    );
-
-    if (isMarkedTitle || (isMajorHeading && !sec)) {
-      const cleaned = cleanRecipeTitle_(text);
-      if (cleaned) {
-        if (hasRecipeContent(current)) {
-          recipes.push(current);
-          current = createEmptyParsed_(cleaned);
-        } else {
-          current.title = cleaned;
-        }
-        mode = 'meta';
-        return;
-      }
-    }
-
-    // 3. メタ情報の Key: Value パース（どのモードでも先頭が一致すれば抽出）
-    const metaMatch = text.match(/^(?:[-・*•]\s*)?(カテゴリ|カテゴリー|調理時間|時間|人数|分量目安|絵文字|評価|星|タグ|出典|ソース|元ネタ|登録者|作成者|メモ|感想|ポイント)\s*[:：]\s*(.+)$/);
-    if (metaMatch) {
-      const key = metaMatch[1];
-      const val = metaMatch[2].trim();
-      if (key === 'カテゴリ' || key === 'カテゴリー') {
-        if (VALID_CATEGORIES.indexOf(val) !== -1) current.category = val;
-      } else if (key === '調理時間' || key === '時間') {
-        current.cookTime = val;
-      } else if (key === '人数' || key === '分量目安') {
-        current.servings = val;
-      } else if (key === '絵文字') {
-        current.emoji = val;
-      } else if (key === '評価' || key === '星') {
-        const m = val.match(/[1-5]/);
-        if (m) current.rating = Number(m[0]);
-      } else if (key === 'タグ') {
-        current.tags = val.split(/[、,，\s#＃]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-      } else if (key === '出典' || key === 'ソース' || key === '元ネタ') {
-        current.source = val;
-      } else if (key === '登録者' || key === '作成者') {
-        current.author = val;
-      } else if (key === 'メモ' || key === '感想' || key === 'ポイント') {
-        current.memo = current.memo ? (current.memo + '\n' + val) : val;
-      }
-      return;
-    }
-
-    // 4. モードごとの本文取り込み
-    if (mode === 'ingredients') {
-      const ing = parseIngredientLine_(text);
-      if (ing) current.ingredients.push(ing);
-    } else if (mode === 'steps') {
-      const stepText = text.replace(/^(?:ステップ|Step|STEP)?\s*\d+[\.\)）:：\s]+/, '').trim();
-      if (stepText) current.steps.push(stepText);
-    } else if (mode === 'memo') {
-      current.memo = current.memo ? (current.memo + '\n' + text) : text;
-    } else if (b.type === 'list' && b.isNumbered) {
-      current.steps.push(text);
-    } else if (b.type === 'paragraph' && !current.memo && text.length <= 140 && !hasRecipeContent(current)) {
-      // タイトル直下の紹介文は初期メモとして拾う
-      current.memo = text;
-    }
-  });
-
-  if (hasRecipeContent(current)) {
-    recipes.push(current);
-  }
-
-  return recipes;
-}
-
-function createEmptyParsed_(title) {
-  return {
-    title: title || '無題のレシピ',
-    category: '',
-    cookTime: '',
-    servings: '',
-    emoji: '',
-    rating: 5,
-    tags: [],
-    source: 'Gemini',
-    author: '',
-    memo: '',
-    ingredients: [],
-    steps: []
-  };
-}
-
-function cleanRecipeTitle_(raw) {
-  return String(raw || '')
-    .replace(/^#+\s*/, '')
-    .replace(/^(\[レシピ帳\]|【レシピ帳】)\s*/g, '')
-    .replace(/^\d+[\.\)）]\s*/, '')
-    .trim();
-}
-
-function parseIngredientLine_(line) {
-  const cleaned = line.replace(/^[-・*•●○]\s*/, '').trim();
-  if (!cleaned) return null;
-
-  // v4.0 コードブロック標準形式：「- 食材名 | 分量」または「食材名 | 分量」
-  if (cleaned.indexOf('|') !== -1 || cleaned.indexOf('｜') !== -1) {
-    const cols = cleaned.split(/[|｜]/).map(function (s) { return s.trim(); }).filter(Boolean);
-    if (cols.length >= 2 && !/^(材料|食材|品目)$/.test(cols[0])) {
-      return { name: cols[0], amount: cols.slice(1).join(' ') };
-    }
-  }
-
-  // 「材料：分量」「材料 … 分量」「材料  分量」に対応
-  const colonMatch = cleaned.match(/^(.+?)\s*[:：…・]\s*(.+)$/);
-  if (colonMatch) {
-    return { name: colonMatch[1].trim(), amount: colonMatch[2].trim() };
-  }
-  const spaceMatch = cleaned.match(/^(.+?)\s{2,}(.+)$/);
-  if (spaceMatch) {
-    return { name: spaceMatch[1].trim(), amount: spaceMatch[2].trim() };
-  }
-  const lastSpaceMatch = cleaned.match(/^(.+?)\s+([0-9０-９一二三四五六七八九十半少適大小約].*)$/);
-  if (lastSpaceMatch) {
-    return { name: lastSpaceMatch[1].trim(), amount: lastSpaceMatch[2].trim() };
-  }
-  return { name: cleaned, amount: '適量' };
-}
-
-function guessCategory_(title, tags) {
-  const text = (String(title || '') + ' ' + (tags || []).join(' '));
-  if (/ケーキ|プリン|クッキー|タルト|スイーツ|デザート|アイス|チョコ|パンケーキ|パフェ|ゼリー|マフィン/.test(text)) return 'スイーツ';
-  if (/汁|スープ|味噌汁|みそ汁|ポタージュ|シチュー|鍋|ちゃんこ|コンソメ/.test(text)) return '汁物';
-  if (/ご飯|ごはん|丼|チャーハン|炒飯|パスタ|スパゲティ|うどん|そば|ラーメン|雑炊|リゾット|オムライス|カレー|焼きそば|麺/.test(text)) return 'ご飯・麺';
-  if (/サラダ|和え|あえ|おひたし|ナムル|きんぴら|マリネ|漬物|副菜|ピクルス|ポテト/.test(text)) return '副菜';
-  return '主菜';
-}
-
-function guessEmoji_(category) {
-  const map = {
-    '主菜': '🍳',
-    '副菜': '🥗',
-    '汁物': '🍲',
-    'ご飯・麺': '🍜',
-    'スイーツ': '🍮'
-  };
-  return map[category] || '🍽️';
-}
-
-function extractAutoTags_(title, ingredients) {
-  const tags = [];
-  (ingredients || []).slice(0, 3).forEach(function (ing) {
-    if (ing && ing.name && ing.name.length <= 10) {
-      tags.push(ing.name.replace(/（.*?）|\(.*?\)/g, '').trim());
-    }
-  });
-  return tags.filter(Boolean);
+  return migrated;
 }
 
 // ============================================================
