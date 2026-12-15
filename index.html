@@ -456,7 +456,7 @@
           </div>
         </div>
 
-        <div class="px-5 py-5 space-y-5">
+        <div class="px-4 py-4 space-y-4">
           <div>
             <div class="flex flex-wrap items-center gap-1.5 mb-2">
               <span id="detail-category" class="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"></span>
@@ -581,7 +581,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.4（材料A/B 1列整列・分量レイアウト最適化）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.5（材料UI完全1列整列・Android戻るボタン＆終了確認対応）</p>
       </div>
     </div>
   </div>
@@ -653,6 +653,23 @@
       <div class="flex items-center gap-2.5">
         <button type="button" onclick="closeModal('confirm-modal')" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-700 text-xs font-bold active:scale-95">やめる</button>
         <button type="button" id="confirm-delete-btn" onclick="executeDeleteRecipe()" class="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold active:scale-95">削除する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== アプリ終了確認ダイアログ（Android戻るボタン・初期画面用） ==================== -->
+  <div id="exit-confirm-modal" class="hidden fixed inset-0 z-[65] bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="backdropCloseExitModal(event)">
+    <div class="modal-sheet bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
+      <div class="flex items-start gap-3">
+        <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center text-xl shrink-0">🍽️</span>
+        <div>
+          <h4 class="text-base font-bold text-stone-800">アプリから離れますか？</h4>
+          <p class="text-xs text-stone-500 mt-1 leading-relaxed">「おいしかったレシピ帳」を閉じて前の画面（ホーム画面）へ戻ります。</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button type="button" onclick="cancelExitApp()" class="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95 transition">アプリを続ける</button>
+        <button type="button" onclick="confirmExitApp()" class="flex-1 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm active:scale-95 transition">アプリを離れる</button>
       </div>
     </div>
   </div>
@@ -862,10 +879,15 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       detailRecipeId: null,
       checkedIngredients: new Set(),
       checkedSteps: new Set(),
-      memoTimer: null
+      memoTimer: null,
+      openModalStack: [],
+      tabBackStack: [],
+      exitingApp: false,
+      exitDialogOpen: false
     };
 
     function initApp() {
+      initAndroidBackNavigation();
       const promptPrev = document.getElementById('skill-prompt-preview');
       if (promptPrev) promptPrev.textContent = SKILL_PROMPT_TEXT;
 
@@ -1026,16 +1048,35 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       });
     }
 
-    function switchTab(tab, favOnly) {
+    function applyTabView(tab, categoryOverride) {
       state.activeTab = tab;
-      if (tab === 'list' && typeof favOnly === 'boolean') {
-        state.selectedCategory = favOnly ? 'お気に入り' : 'すべて';
+      if (typeof categoryOverride === 'string') {
+        state.selectedCategory = categoryOverride;
       }
       document.getElementById('view-list').classList.toggle('hidden', tab !== 'list');
       document.getElementById('view-guide').classList.toggle('hidden', tab !== 'guide');
       switchTabHighlightOnly();
       if (tab === 'list') renderAll();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchTab(tab, favOnly, skipHistory) {
+      const nextCategory = (tab === 'list' && typeof favOnly === 'boolean')
+        ? (favOnly ? 'お気に入り' : 'すべて')
+        : state.selectedCategory;
+      const changed = (tab !== state.activeTab || nextCategory !== state.selectedCategory);
+
+      if (!skipHistory && changed) {
+        // 初期画面（一覧・すべて・検索なし）へ戻る操作ならタブ履歴をリセット
+        if (tab === 'list' && nextCategory === 'すべて' && !state.searchQuery) {
+          state.tabBackStack = [];
+        } else {
+          state.tabBackStack.push({ tab: state.activeTab, category: state.selectedCategory });
+          if (state.tabBackStack.length > 15) state.tabBackStack.shift();
+        }
+        ensureHistoryGuard();
+      }
+      applyTabView(tab, nextCategory);
     }
 
     function updateConnectionUI() {
@@ -2160,23 +2201,39 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       return { groupTag: '', cleanName: name };
     }
 
+    function getGroupHeaderStyle(tag) {
+      if (tag === 'A') return { bar: 'bg-orange-100/80 text-orange-900 border-orange-200/80', badge: 'bg-orange-500 text-white' };
+      if (tag === 'B') return { bar: 'bg-sky-100/80 text-sky-900 border-sky-200/80', badge: 'bg-sky-500 text-white' };
+      if (tag === 'C') return { bar: 'bg-emerald-100/80 text-emerald-900 border-emerald-200/80', badge: 'bg-emerald-500 text-white' };
+      return { bar: 'bg-amber-100/80 text-amber-900 border-amber-200/80', badge: 'bg-amber-500 text-white' };
+    }
+
+    function splitTrailingParenNote(rawStr) {
+      const s = String(rawStr || '').trim();
+      if (!s) return { main: '', note: '' };
+      const m = s.match(/^(.+?)\s*[（(]([^）)]+)[）)]$/);
+      if (m) {
+        return { main: m[1].trim(), note: m[2].trim() };
+      }
+      return { main: s, note: '' };
+    }
+
     function formatIngredientNameHtml(rawName, done) {
       const { groupTag, cleanName } = parseIngredientDisplay(rawName);
       if (groupTag) {
         const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(groupTag);
-        return `<span class="shrink-0 w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] font-bold ${cls}">${escapeHtml(groupTag)}</span><span class="min-w-0 break-words leading-snug">${escapeHtml(cleanName)}</span>`;
+        return `<span class="shrink-0 w-[18px] h-[18px] rounded-[5px] inline-flex items-center justify-center text-[10px] font-bold ${cls}">${escapeHtml(groupTag)}</span><span class="min-w-0 break-words leading-snug">${escapeHtml(cleanName)}</span>`;
       }
       return `<span class="min-w-0 break-words leading-snug">${escapeHtml(cleanName)}</span>`;
     }
 
     function formatIngredientAmountHtml(rawAmount, done) {
-      const amt = String(rawAmount || '').trim();
-      if (!amt) return '';
-      const m = amt.match(/^(.+?)\s*([（(][^）)]+[）)])$/);
-      if (m) {
-        return `<span class="block text-xs font-bold leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(m[1].trim())}</span><span class="block text-[10px] font-normal leading-tight mt-0.5 ${done ? 'line-through text-stone-400' : 'text-stone-500'}">${escapeHtml(m[2].trim())}</span>`;
+      const { main, note } = splitTrailingParenNote(rawAmount);
+      if (!main) return '';
+      if (note) {
+        return `<span class="block text-xs font-bold leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(main)}</span><span class="block text-[10px] font-normal leading-tight mt-0.5 ${done ? 'line-through text-stone-400' : 'text-stone-500'}">（${escapeHtml(note)}）</span>`;
       }
-      return `<span class="block text-xs font-bold leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(amt)}</span>`;
+      return `<span class="block text-xs font-bold leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(main)}</span>`;
     }
 
     function formatStepTextHtml(rawStep, done, activeGroups) {
@@ -2208,21 +2265,55 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       document.getElementById('detail-ing-progress').textContent = ings.length ? `(${state.checkedIngredients.size}/${ings.length})` : '';
       document.getElementById('detail-step-progress').textContent = steps.length ? `(${state.checkedSteps.size}/${steps.length})` : '';
 
-      document.getElementById('detail-ingredients').innerHTML = ings.length
-        ? ings.map((ing, i) => {
-            const done = state.checkedIngredients.has(i);
-            const { groupTag } = parseIngredientDisplay(ing && ing.name);
-            const rowBg = done ? 'bg-stone-100' : getGroupRowBgClass(groupTag);
-            return `
-              <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-3.5 py-2.5 flex items-center justify-between gap-2.5 select-none active:bg-stone-100 ${rowBg}">
+      if (ings.length) {
+        let prevGroupTag = '';
+        const rowsHtml = [];
+        ings.forEach((ing, i) => {
+          const done = state.checkedIngredients.has(i);
+          const { groupTag, cleanName } = parseIngredientDisplay(ing && ing.name);
+          const amtSplit = splitTrailingParenNote(ing && ing.amount);
+          const nameSplit = splitTrailingParenNote(cleanName);
+
+          // 合わせ調味料グループ（A / B 等）が切り替わる位置にスリムな見出しバーを自動挿入
+          if (groupTag && groupTag !== prevGroupTag) {
+            const st = getGroupHeaderStyle(groupTag);
+            rowsHtml.push(`
+              <li class="px-3 py-1.5 ${st.bar} flex items-center gap-1.5 text-[11px] font-bold">
+                <span class="w-[18px] h-[18px] rounded-[5px] ${st.badge} inline-flex items-center justify-center text-[10px] shrink-0">${escapeHtml(groupTag)}</span>
+                <span>合わせ調味料</span>
+              </li>`);
+          }
+          prevGroupTag = groupTag;
+
+          // 食材名＋分量が長いときだけ食材側のカッコ補足も2行目へ逃がし、1行目を必ずスッキリ整列させる
+          const useNameSub = Boolean(nameSplit.note && (cleanName.length + amtSplit.main.length) > 16);
+          const displayName = useNameSub ? nameSplit.main : cleanName;
+          const subNotes = [];
+          if (useNameSub) subNotes.push(nameSplit.note);
+          if (amtSplit.note) subNotes.push(amtSplit.note);
+
+          const rowBg = done ? 'bg-stone-100' : getGroupRowBgClass(groupTag);
+          const badgeCls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(groupTag);
+          const amtWrapCls = amtSplit.main.length <= 10 ? 'whitespace-nowrap shrink-0' : 'max-w-[44%] break-words text-right';
+          const subIndent = groupTag ? 'pl-[46px]' : 'pl-[26px]';
+
+          rowsHtml.push(`
+            <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-3 py-2.5 select-none active:bg-stone-100 ${rowBg}">
+              <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0 flex-1">
-                  <span class="w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold shrink-0 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white'}">${done ? '✓' : ''}</span>
-                  <div class="flex items-center gap-1.5 min-w-0 flex-1 text-sm font-medium ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${formatIngredientNameHtml(ing.name, done)}</div>
+                  <span class="w-[18px] h-[18px] rounded-[5px] border flex items-center justify-center text-[11px] font-bold shrink-0 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white'}">${done ? '✓' : ''}</span>
+                  ${groupTag ? `<span class="w-[18px] h-[18px] rounded-[5px] inline-flex items-center justify-center text-[10px] font-bold shrink-0 ${badgeCls}">${escapeHtml(groupTag)}</span>` : ''}
+                  <span class="text-[13.5px] font-semibold leading-snug min-w-0 break-words ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${escapeHtml(displayName)}</span>
                 </div>
-                <div class="text-right max-w-[44%] min-w-0 break-words">${formatIngredientAmountHtml(ing.amount, done)}</div>
-              </li>`;
-          }).join('')
-        : '<li class="px-4 py-3 text-xs text-stone-400">材料が未登録です</li>';
+                <span class="text-[12.5px] font-bold leading-snug text-right ${amtWrapCls} ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(amtSplit.main)}</span>
+              </div>
+              ${subNotes.length > 0 ? `<p class="${subIndent} mt-0.5 text-[11px] leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-500'}">※ ${escapeHtml(subNotes.join(' / '))}</p>` : ''}
+            </li>`);
+        });
+        document.getElementById('detail-ingredients').innerHTML = rowsHtml.join('');
+      } else {
+        document.getElementById('detail-ingredients').innerHTML = '<li class="px-4 py-3 text-xs text-stone-400">材料が未登録です</li>';
+      }
 
       document.getElementById('detail-steps').innerHTML = steps.length
         ? steps.map((step, i) => {
@@ -2563,8 +2654,134 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       });
     }
 
-    function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
-    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+    function initAndroidBackNavigation() {
+      if (typeof window === 'undefined' || !window.history || !window.history.replaceState || !window.history.pushState) return;
+      try {
+        window.history.replaceState({ appGuard: 'exit' }, '', window.location.href);
+        window.history.pushState({ appGuard: 'app' }, '', window.location.href);
+      } catch (e) {}
+      window.addEventListener('popstate', handleAndroidBackPopState);
+      if (document && document.addEventListener) {
+        document.addEventListener('pointerdown', ensureHistoryGuard, { passive: true });
+      }
+    }
+
+    function ensureHistoryGuard() {
+      if (state.exitingApp || state.exitDialogOpen) return;
+      if (typeof window === 'undefined' || !window.history || !window.history.pushState) return;
+      try {
+        if (!window.history.state || window.history.state.appGuard !== 'app') {
+          window.history.pushState({ appGuard: 'app' }, '', window.location.href);
+        }
+      } catch (e) {}
+    }
+
+    function openExitConfirmModal() {
+      state.exitDialogOpen = true;
+      const el = document.getElementById('exit-confirm-modal');
+      if (el) el.classList.remove('hidden');
+    }
+
+    function backdropCloseExitModal(e) { if (e && e.target && e.target.id === 'exit-confirm-modal') cancelExitApp(); }
+
+    function cancelExitApp() {
+      state.exitDialogOpen = false;
+      const el = document.getElementById('exit-confirm-modal');
+      if (el) el.classList.add('hidden');
+      ensureHistoryGuard();
+    }
+
+    function confirmExitApp() {
+      state.exitingApp = true;
+      state.exitDialogOpen = false;
+      const el = document.getElementById('exit-confirm-modal');
+      if (el) el.classList.add('hidden');
+      if (window.history && window.history.back) {
+        window.history.back();
+      }
+      setTimeout(() => {
+        try { window.close(); } catch (e) {}
+      }, 250);
+    }
+
+    function handleAndroidBackPopState() {
+      if (state.exitingApp) return;
+
+      // 終了確認ダイアログ表示中にさらに戻るが来た場合はそのまま離脱を許可
+      if (state.exitDialogOpen) {
+        state.exitingApp = true;
+        state.exitDialogOpen = false;
+        const el = document.getElementById('exit-confirm-modal');
+        if (el) el.classList.add('hidden');
+        return;
+      }
+
+      // 1. 開いているモーダルがあれば一番上の1つだけ閉じる（LIFO）
+      while (state.openModalStack.length > 0) {
+        const topId = state.openModalStack.pop();
+        const el = document.getElementById(topId);
+        if (el && !el.classList.contains('hidden')) {
+          el.classList.add('hidden');
+          ensureHistoryGuard();
+          return;
+        }
+      }
+      // フォールバック：スタック外の可視モーダルがあれば1つ閉じる
+      const fallbackModals = ['confirm-modal', 'manual-modal', 'paste-modal', 'save-modal', 'settings-modal', 'detail-modal'];
+      for (const mid of fallbackModals) {
+        const el = document.getElementById(mid);
+        if (el && !el.classList.contains('hidden')) {
+          el.classList.add('hidden');
+          ensureHistoryGuard();
+          return;
+        }
+      }
+
+      // 2. タブ履歴があれば1つ前のタブ/表示へ戻す
+      if (state.tabBackStack.length > 0) {
+        const prev = state.tabBackStack.pop();
+        applyTabView(prev.tab, prev.category);
+        ensureHistoryGuard();
+        return;
+      }
+
+      // 3. 初期画面（一覧・すべて・検索なし）以外なら1ステップ初期画面へ戻す
+      if (state.activeTab !== 'list') {
+        applyTabView('list', state.selectedCategory);
+        ensureHistoryGuard();
+        return;
+      }
+      if (state.searchQuery) {
+        clearSearch();
+        ensureHistoryGuard();
+        return;
+      }
+      if (state.selectedCategory !== 'すべて') {
+        selectCategory('すべて');
+        ensureHistoryGuard();
+        return;
+      }
+
+      // 4. 完全に初期画面で戻るが押されたら終了確認ポップアップを表示（履歴は 'exit' に留めておく）
+      openExitConfirmModal();
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('hidden');
+      if (id !== 'exit-confirm-modal') {
+        state.openModalStack = state.openModalStack.filter(m => m !== id);
+        state.openModalStack.push(id);
+        ensureHistoryGuard();
+      }
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+      state.openModalStack = state.openModalStack.filter(m => m !== id);
+    }
+
     function backdropClose(e, id) { if (e.target.id === id) closeModal(id); }
 
     const MANUAL_PUBLIC_URL = 'https://rokiwo.github.io/oishikatta-recipe-book/manual.html';
@@ -2596,6 +2813,9 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (state.exitDialogOpen) { cancelExitApp(); return; }
+        const topId = state.openModalStack[state.openModalStack.length - 1];
+        if (topId) { closeModal(topId); return; }
         ['confirm-modal', 'manual-modal', 'paste-modal', 'settings-modal', 'save-modal', 'detail-modal'].forEach(id => {
           const el = document.getElementById(id);
           if (el && !el.classList.contains('hidden')) closeModal(id);
