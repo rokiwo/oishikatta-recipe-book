@@ -267,7 +267,7 @@
           <div class="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div class="text-xs">
-                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v5.0・「レシピ集」参照＆好み学習）</p>
+                <p class="font-bold text-stone-800 text-sm mb-0.5">🤖 Gemini 専用スキルプロンプト（v5.2・「レシピ集」参照＆合わせ調味料A/B対応）</p>
                 <p class="text-stone-600 leading-relaxed">ご夫婦それぞれの Gemini「スキル」に貼り付けてお使いください。Geminiアプリ設定で <strong>Google Workspace（Googleドライブ）連携</strong> をオンにすると、「レシピ集」内の過去レシピを読んで好みを学習します。</p>
               </div>
               <button type="button" onclick="copySkillPrompt()" class="shrink-0 px-4 py-2.5 rounded-xl bg-stone-800 hover:bg-stone-900 text-white text-xs font-bold active:scale-95 transition">
@@ -581,7 +581,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.1（共有「レシピ集」一本化・超高速キャッシュ・合言葉非表示）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.2（クックパッド風 合わせ調味料A/Bバッジ対応）</p>
       </div>
     </div>
   </div>
@@ -709,6 +709,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
 ### 【普段の会話・提案モード】
 - レシピの相談・提案・URL読み込みアレンジ・写真整理をするときは、人間がスマホで読みやすく料理しやすい自然な形式で分かりやすく回答する（料理名、ひとこと紹介、目安時間・人数、材料、作り方、アレンジ・コツなど）。
+- 合わせ調味料・タレ・下味などまとめて混ぜる調味料がある場合は、クックパッド風に【A】（2組目があれば【B】）でグループ分けし、作り方では「混ぜ合わせた【A】を加える」のように分かりやすく書く。
 - この段階では登録用のコードブロックは出力しない（ただしURLと同時に登録を指示された場合を除く）。
 - 回答の最後に、さりげなく「アレンジの相談や、美味しかったら『これ登録して』と言ってくださいね！」と添える。
 
@@ -722,6 +723,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 ※1行目は必ず \`# [レシピ帳] 料理名\` にする。
 ※カテゴリは \`主菜\` / \`副菜\` / \`汁物\` / \`ご飯・麺\` / \`スイーツ\` のいずれか1つ。
 ※材料は必ず \`- 食材名 | 分量\` の形式で1行1品にする。
+※合わせ調味料・タレ等でまとめて混ぜる調味料は、クックパッド風に材料の先頭へ \`[A] \`（2組目があれば \`[B] \`）を付け、作り方では「混ぜ合わせた【A】を加える」と書く。
 ※手順は必ず \`1. \` から始まる番号リストにする。
 
 \`\`\`text
@@ -737,11 +739,12 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
 [材料]
 - （食材名） | （分量）
-- （食材名） | （分量）
+- [A] （合わせ調味料1） | （分量）
+- [A] （合わせ調味料2） | （分量）
 
 [作り方]
 1. （手順1）
-2. （手順2）
+2. 混ぜ合わせた【A】を加えて絡める。
 \`\`\``;
 
     const INITIAL_DEMO_RECIPES = [
@@ -1404,14 +1407,15 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
 [材料]
 - なす | 3本
-- ごま油 | 大さじ1
-- ポン酢しょうゆ | 大さじ2
 - 刻みねぎ・白いりごま | 適量
+- [A] ポン酢しょうゆ | 大さじ2
+- [A] ごま油 | 大さじ1
+- [A] おろし生姜 | 小さじ1/2
 
 [作り方]
 1. なすはヘタを取って縦半分に切り、皮目に斜めの切り込みを入れて食べやすい大きさに切る。
-2. 耐熱ボウルになすを入れ、ごま油を絡めてふんわりラップをし、600Wの電子レンジで4分加熱する。
-3. 熱いうちにポン酢を回しかけ、ねぎと白いりごまを散らして完成！`;
+2. 耐熱ボウルになすを入れ、ふんわりラップをして600Wの電子レンジで4分加熱する。
+3. 熱いうちに混ぜ合わせた【A】を回しかけ、ねぎと白いりごまを散らして完成！`;
       updateInlinePastePreview();
       showToast('v4.0コードブロック形式のサンプルを入力しました！', 'info');
     }
@@ -2081,6 +2085,42 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       renderCookingLists(r);
     }
 
+    function getGroupBadgeClass(tag) {
+      if (tag === 'A') return 'bg-orange-500 text-white';
+      if (tag === 'B') return 'bg-sky-500 text-white';
+      if (tag === 'C') return 'bg-emerald-500 text-white';
+      return 'bg-amber-500 text-white';
+    }
+
+    function normalizeGroupTag(raw) {
+      return String(raw || '').normalize('NFKC').toUpperCase();
+    }
+
+    function formatIngredientNameHtml(rawName, done) {
+      const name = String(rawName || '').trim();
+      const mLetter = name.match(/^[\[【（(]([A-Za-zＡ-Ｚ])[】\]）)]\s*(.+)$/);
+      if (mLetter) {
+        const tag = normalizeGroupTag(mLetter[1]);
+        const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(tag);
+        return `<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 mr-1.5 rounded-md text-[11px] font-bold align-middle ${cls}">${escapeHtml(tag)}</span>${escapeHtml(mLetter[2])}`;
+      }
+      const mSym = name.match(/^([★☆◎●○◆◇▲△])\s*(.+)$/);
+      if (mSym) {
+        const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(mSym[1]);
+        return `<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 mr-1.5 rounded-md text-[11px] font-bold align-middle ${cls}">${escapeHtml(mSym[1])}</span>${escapeHtml(mSym[2])}`;
+      }
+      return escapeHtml(name);
+    }
+
+    function formatStepTextHtml(rawStep, done) {
+      const escaped = escapeHtml(rawStep);
+      return escaped.replace(/(?:【|\[)([A-Za-zＡ-Ｚ])(?:】|\])/g, (_, ch) => {
+        const tag = normalizeGroupTag(ch);
+        const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(tag);
+        return `<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 mx-0.5 rounded-md text-[11px] font-bold align-baseline ${cls}">${escapeHtml(tag)}</span>`;
+      });
+    }
+
     function renderCookingLists(r) {
       const ings = r.ingredients || [];
       const steps = r.steps || [];
@@ -2094,7 +2134,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
               <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-4 py-3 flex items-center justify-between gap-3 select-none active:bg-stone-100 ${done ? 'bg-stone-100' : ''}">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <span class="w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold shrink-0 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white'}">${done ? '✓' : ''}</span>
-                  <span class="text-sm font-medium ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${escapeHtml(ing.name)}</span>
+                  <span class="text-sm font-medium ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${formatIngredientNameHtml(ing.name, done)}</span>
                 </div>
                 <span class="text-xs font-bold shrink-0 ${done ? 'line-through text-stone-400' : 'text-stone-600'}">${escapeHtml(ing.amount || '')}</span>
               </li>`;
@@ -2107,7 +2147,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
             return `
               <li onclick="toggleStepCheck(${i})" class="cursor-pointer flex items-start gap-3 p-3.5 rounded-2xl border select-none active:scale-[0.99] ${done ? 'bg-emerald-50 border-emerald-200' : 'bg-white border-stone-200'}">
                 <span class="w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 ${done ? 'bg-emerald-500 text-white' : 'bg-orange-100 text-orange-700'}">${done ? '✓' : (i + 1)}</span>
-                <p class="text-sm leading-relaxed ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(step)}</p>
+                <p class="text-sm leading-relaxed ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${formatStepTextHtml(step, done)}</p>
               </li>`;
           }).join('')
         : '<li class="text-xs text-stone-400">手順が未登録です</li>';
