@@ -135,13 +135,13 @@
           <p id="sync-error-detail" class="text-[11px] leading-relaxed break-all"></p>
         </div>
 
-          <!-- 検索バー -->
+          <!-- 検索バー（ひらがな・カタカナ・漢字・スペースAND検索対応） -->
           <div class="relative">
             <svg class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input
               id="search-input"
               type="search"
-              placeholder="料理名・食材・タグ・出典（クックパッド等）で検索..."
+              placeholder="料理名・食材・タグ（ひらがなでも検索OK）..."
               oninput="handleSearchInput(this.value)"
               class="w-full pl-10 pr-10 py-3 rounded-2xl bg-white border border-stone-200 shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-orange-400"
             />
@@ -150,17 +150,25 @@
             </button>
           </div>
 
-          <!-- カテゴリチップ -->
-          <div id="category-chips" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
-
-          <!-- 件数 & クイック登録アクション -->
-          <div class="flex items-center justify-between gap-2 text-xs text-stone-500 px-0.5">
-            <span id="recipe-count-label">0件のレシピ</span>
-            <div class="flex items-center gap-1.5">
-              <button type="button" onclick="quickImportFromClipboard()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white font-bold shadow-sm active:scale-95 transition">
+          <!-- 絞り込みプルダウン & クイック登録アクション -->
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="relative">
+                <select
+                  id="category-select"
+                  onchange="selectCategory(this.value)"
+                  aria-label="カテゴリで絞り込み"
+                  class="appearance-none pl-3.5 pr-8 py-2 rounded-xl bg-white border border-stone-200 shadow-sm text-xs font-bold text-stone-700 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-orange-400 cursor-pointer"
+                ></select>
+                <svg class="w-3.5 h-3.5 text-stone-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </div>
+              <span id="recipe-count-label" class="text-xs font-semibold text-stone-500 whitespace-nowrap">0件</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="quickImportFromClipboard()" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-bold shadow-sm active:scale-95 transition">
                 <span>📋 コピーから即登録</span>
               </button>
-              <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-stone-600 font-bold hover:text-orange-600 active:scale-95 transition py-2 px-2.5 rounded-xl bg-white border border-stone-200">
+              <button type="button" onclick="openSaveModal(null, true)" class="inline-flex items-center gap-1 text-stone-600 text-xs font-bold hover:text-orange-600 active:scale-95 transition py-2 px-2.5 rounded-xl bg-white border border-stone-200">
                 ＋手入力
               </button>
             </div>
@@ -584,7 +592,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v4.0（2段階コードブロック即登録＋ドライブ共有対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v4.1（プルダウン絞り込み・ひらがな検索対応）</p>
       </div>
     </div>
   </div>
@@ -1064,8 +1072,154 @@
       }
     }
 
+    const CATEGORY_LABELS = {
+      'すべて': '📂 すべて',
+      'お気に入り': '★ お気に入り',
+      '主菜': '🍳 主菜',
+      '副菜': '🥗 副菜',
+      '汁物': '🍲 汁物',
+      'ご飯・麺': '🍜 ご飯・麺',
+      'スイーツ': '🍮 スイーツ'
+    };
+
+    // 料理・食材・調理法の漢字→ひらがな読み辞書（長い語を優先適用してひらがな検索を実現）
+    const CULINARY_KANJI_READINGS = [
+      // 複合料理名・定番メニュー
+      ['炊き込みご飯', 'たきこみごはん'], ['鶏ガラスープ', 'とりがらすーぷ'], ['フライパン', 'ふらいぱん'],
+      ['お好み焼き', 'おこのみやき'], ['冷やし中華', 'ひやしちゅうか'], ['電子レンジ', 'でんしれんじ'],
+      ['青椒肉絲', 'ちんじゃおろーす'], ['麻婆豆腐', 'まーぼーどうふ'], ['麻婆茄子', 'まーぼーなす'],
+      ['焼きうどん', 'やきうどん'], ['焼きそば', 'やきそば'], ['生姜焼き', 'しょうがやき'],
+      ['照り焼き', 'てりやき'], ['南蛮漬け', 'なんばんづけ'], ['竜田揚げ', 'たつたあげ'],
+      ['茶碗蒸し', 'ちゃわんむし'], ['出汁巻き', 'だしまき'], ['混ぜご飯', 'まぜごはん'],
+      ['たこ焼き', 'たこやき'], ['粗挽き黒胡椒', 'あらびきくろこしょう'], ['黒胡椒', 'くろこしょう'],
+      ['回鍋肉', 'ほいこーろー'], ['天津飯', 'てんしんはん'], ['中華丼', 'ちゅうかどん'],
+      ['親子丼', 'おやこどん'], ['味噌汁', 'みそしる'], ['お吸い物', 'おすいもの'],
+      ['肉じゃが', 'にくじゃが'], ['筑前煮', 'ちくぜんに'], ['卵焼き', 'たまごやき'],
+      ['玉子焼き', 'たまごやき'], ['唐揚げ', 'からあげ'], ['空揚げ', 'からあげ'],
+      ['春巻き', 'はるまき'], ['作り置き', 'つくりおき'], ['お弁当', 'おべんとう'],
+      ['料理本', 'りょうりぼん'], ['料理酒', 'りょうりしゅ'], ['片栗粉', 'かたくりこ'],
+      ['小麦粉', 'こむぎこ'], ['薄力粉', 'はくりきこ'], ['強力粉', 'きょうりきこ'],
+      ['唐辛子', 'とうがらし'], ['鰹節', 'かつおぶし'], ['青梗菜', 'ちんげんさい'],
+      ['菠薐草', 'ほうれんそう'], ['小松菜', 'こまつな'], ['薩摩芋', 'さつまいも'],
+      ['馬鈴薯', 'じゃがいも'], ['じゃが芋', 'じゃがいも'], ['玉ねぎ', 'たまねぎ'],
+      ['玉葱', 'たまねぎ'], ['長ねぎ', 'ながねぎ'], ['白ねぎ', 'しろねぎ'],
+      ['長葱', 'ながねぎ'], ['刻みねぎ', 'きざみねぎ'], ['刻みネギ', 'きざみねぎ'],
+      ['厚揚げ', 'あつあげ'], ['油揚げ', 'あぶらあげ'], ['鶏むね', 'とりむね'],
+      ['鶏もも', 'とりもも'], ['鶏ささみ', 'とりささみ'], ['豚バラ', 'ぶたばら'],
+      ['豚ばら', 'ぶたばら'], ['豚ロース', 'ぶたろーす'], ['豚こま', 'ぶたこま'],
+      ['豚ひき', 'ぶたひき'], ['鶏ひき', 'とりひき'], ['合挽き', 'あいびき'],
+      ['合いびき', 'あいびき'], ['挽き肉', 'ひきにく'], ['ひき肉', 'ひきにく'],
+      ['薄切り', 'うすぎり'], ['細切り', 'ほそぎり'], ['千切り', 'せんぎり'],
+      ['乱切り', 'らんぎり'], ['角煮', 'かくに'], ['豚汁', 'とんじる'],
+      ['牛丼', 'ぎゅうどん'], ['豚丼', 'ぶたどん'], ['酢豚', 'すぶた'],
+      ['餃子', 'ぎょうざ'], ['焼売', 'しゅうまい'], ['炒飯', 'ちゃーはん'],
+      ['雑炊', 'ぞうすい'], ['煮込み', 'にこみ'], ['煮物', 'にもの'],
+      ['揚げ物', 'あげもの'], ['炒め物', 'いためもの'], ['焼き物', 'やきもの'],
+      ['漬け物', 'つけもの'], ['漬物', 'つけもの'], ['和え物', 'あえもの'],
+      ['おひたし', 'おひたし'], ['きんぴら', 'きんぴら'], ['甘酢', 'あまず'],
+      ['甘辛', 'あまから'], ['香味', 'こうみ'], ['特売', 'とくばい'],
+      ['定番', 'ていばん'], ['時短', 'じたん'], ['簡単', 'かんたん'],
+      ['節約', 'せつやく'], ['冷蔵', 'れいぞう'], ['冷凍', 'れいとう'],
+      ['主菜', 'しゅさい'], ['副菜', 'ふくさい'], ['汁物', 'しるもの'],
+      ['ご飯', 'ごはん'], ['御飯', 'ごはん'], ['白米', 'はくまい'],
+      ['玄米', 'げんまい'], ['豚肉', 'ぶたにく'], ['鶏肉', 'とりにく'],
+      ['牛肉', 'ぎゅうにく'], ['羊肉', 'ひつじにく'], ['豆腐', 'とうふ'],
+      ['納豆', 'なっとう'], ['豆乳', 'とうにゅう'], ['牛乳', 'ぎゅうにゅう'],
+      ['生クリーム', 'なまくりーむ'], ['醤油', 'しょうゆ'], ['正油', 'しょうゆ'],
+      ['味噌', 'みそ'], ['砂糖', 'さとう'], ['味醂', 'みりん'],
+      ['胡麻', 'ごま'], ['胡椒', 'こしょう'], ['七味', 'しちみ'],
+      ['山椒', 'さんしょう'], ['昆布', 'こんぶ'], ['出汁', 'だし'],
+      ['生姜', 'しょうが'], ['大蒜', 'にんにく'], ['大根', 'だいこん'],
+      ['人参', 'にんじん'], ['白菜', 'はくさい'], ['胡瓜', 'きゅうり'],
+      ['茄子', 'なす'], ['蓮根', 'れんこん'], ['牛蒡', 'ごぼう'],
+      ['里芋', 'さといも'], ['長芋', 'ながいも'], ['山芋', 'やまいも'],
+      ['南瓜', 'かぼちゃ'], ['水菜', 'みずな'], ['豆苗', 'とうみょう'],
+      ['春菊', 'しゅんぎく'], ['椎茸', 'しいたけ'], ['舞茸', 'まいたけ'],
+      ['占地', 'しめじ'], ['筍', 'たけのこ'], ['大葉', 'おおば'],
+      ['紫蘇', 'しそ'], ['茗荷', 'みょうが'], ['林檎', 'りんご'],
+      ['蜜柑', 'みかん'], ['檸檬', 'れもん'], ['海老', 'えび'],
+      ['烏賊', 'いか'], ['帆立', 'ほたて'], ['浅利', 'あさり'],
+      ['玉子', 'たまご'], ['海苔', 'のり'], ['若布', 'わかめ'],
+      ['蒟蒻', 'こんにゃく'], ['白滝', 'しらたき'], ['春雨', 'はるさめ'],
+      ['中華麺', 'ちゅうかめん'], ['素麺', 'そうめん'], ['蕎麦', 'そば'],
+      ['大さじ', 'おおさじ'], ['小さじ', 'こさじ'], ['適量', 'てきりょう'],
+      ['少々', 'しょうしょう'], ['人分', 'にんぶん'], ['子ども', 'こども'],
+      ['子供', 'こども'], ['大人', 'おとな'], ['和風', 'わふう'],
+      ['洋風', 'ようふう'], ['中華', 'ちゅうか'], ['韓国', 'かんこく'],
+      // 単漢字フォールバック
+      ['豚', 'ぶた'], ['鶏', 'とり'], ['牛', 'ぎゅう'], ['肉', 'にく'],
+      ['魚', 'さかな'], ['鮭', 'さけ'], ['鯖', 'さば'], ['鰤', 'ぶり'],
+      ['鯵', 'あじ'], ['鮪', 'まぐろ'], ['蛸', 'たこ'], ['貝', 'かい'],
+      ['卵', 'たまご'], ['豆', 'まめ'], ['葱', 'ねぎ'], ['韮', 'にら'],
+      ['榎', 'えのき'], ['栗', 'くり'], ['桃', 'もも'], ['苺', 'いちご'],
+      ['芋', 'いも'], ['菜', 'な'], ['塩', 'しお'], ['酢', 'す'],
+      ['酒', 'さけ'], ['油', 'あぶら'], ['粉', 'こ'], ['米', 'こめ'],
+      ['飯', 'めし'], ['麺', 'めん'], ['鍋', 'なべ'], ['汁', 'しる'],
+      ['丼', 'どん'], ['炒', 'いた'], ['焼', 'や'], ['煮', 'に'],
+      ['揚', 'あ'], ['蒸', 'む'], ['茹', 'ゆ'], ['和', 'あ'],
+      ['漬', 'つ'], ['締', 'し'], ['辛', 'から'], ['甘', 'あま'],
+      ['旨', 'うま'], ['濃', 'こい'], ['薄', 'うす'], ['熱', 'あつ'],
+      ['冷', 'つめ'], ['新', 'しん'], ['生', 'なま'], ['分', 'ふん']
+    ].sort((a, b) => b[0].length - a[0].length);
+
+    // 複数読み・別表記エイリアス（どちらで検索してもヒットするように補助）
+    const CULINARY_SEARCH_ALIASES = [
+      ['豚汁', 'ぶたじる'],
+      ['鮭', 'しゃけ'],
+      ['豚', 'ぽーく'],
+      ['鶏', 'ちきん'],
+      ['牛', 'うし びーふ'],
+      ['茄子', 'なすび'],
+      ['なす', 'なすび'],
+      ['ご飯', 'めし らいす'],
+      ['炒飯', 'やきめし'],
+      ['主菜', 'めいん おかず'],
+      ['副菜', 'さいど おかず'],
+      ['汁物', 'すーぷ'],
+      ['スイーツ', 'でざーと おかし']
+    ];
+
+    function toHiraganaBase(str) {
+      return String(str || '')
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+    }
+
+    const NORMALIZED_KANJI_READINGS = CULINARY_KANJI_READINGS
+      .map(([k, v]) => [toHiraganaBase(k), v])
+      .sort((a, b) => b[0].length - a[0].length);
+
+    function toSearchableHiragana(str) {
+      let s = toHiraganaBase(str);
+      for (const [kanji, reading] of NORMALIZED_KANJI_READINGS) {
+        if (s.includes(kanji)) {
+          s = s.split(kanji).join(reading);
+        }
+      }
+      return s;
+    }
+
+    function buildRecipeSearchIndex(r) {
+      const rawJoined = [
+        r.title, r.category, r.cookTime, r.memo, r.source,
+        ...(r.tags || []),
+        ...(r.ingredients || []).map(i => `${i.name} ${i.amount}`)
+      ].filter(Boolean).join(' ');
+
+      const rawLower = toHiraganaBase(rawJoined);
+      const kana = toSearchableHiragana(rawJoined);
+      const aliasParts = [];
+      for (const [kw, alias] of CULINARY_SEARCH_ALIASES) {
+        if (rawJoined.includes(kw) || rawLower.includes(toHiraganaBase(kw))) {
+          aliasParts.push(alias);
+        }
+      }
+      return `${rawLower} ${kana} ${aliasParts.join(' ')}`;
+    }
+
     function handleSearchInput(val) {
-      state.searchQuery = val.trim().toLowerCase();
+      state.searchQuery = val.trim();
       document.getElementById('search-clear-btn').classList.toggle('hidden', !state.searchQuery);
       renderRecipeGrid();
     }
@@ -1090,16 +1244,20 @@
     }
 
     function getFilteredRecipes() {
+      const tokens = state.searchQuery
+        ? state.searchQuery.split(/[\s　]+/).map(t => t.trim()).filter(Boolean)
+        : [];
+      const normalizedTokens = tokens.map(t => ({
+        raw: toHiraganaBase(t),
+        kana: toSearchableHiragana(t)
+      }));
+
       return state.recipes.filter(r => {
         if (state.selectedCategory === 'お気に入り' && !r.isFavorite) return false;
         if (state.selectedCategory !== 'すべて' && state.selectedCategory !== 'お気に入り' && r.category !== state.selectedCategory) return false;
-        if (state.searchQuery) {
-          const haystack = [
-            r.title, r.category, r.memo, r.source,
-            ...(r.tags || []),
-            ...(r.ingredients || []).map(i => `${i.name} ${i.amount}`)
-          ].join(' ').toLowerCase();
-          return haystack.includes(state.searchQuery);
+        if (normalizedTokens.length > 0) {
+          const searchIndex = buildRecipeSearchIndex(r);
+          return normalizedTokens.every(tok => searchIndex.includes(tok.raw) || searchIndex.includes(tok.kana));
         }
         return true;
       });
@@ -1133,22 +1291,29 @@
     }
 
     function renderCategoryChips() {
-      const wrap = document.getElementById('category-chips');
-      wrap.innerHTML = CATEGORIES.map(cat => {
-        const active = state.selectedCategory === cat;
-        const label = cat === 'お気に入り' ? '★ お気に入り' : cat;
-        const cls = active
-          ? 'bg-orange-500 text-white shadow-sm border-orange-500'
-          : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50';
-        return `<button type="button" onclick="selectCategory('${cat}')" class="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold border transition active:scale-95 ${cls}">${label}</button>`;
+      const select = document.getElementById('category-select');
+      if (!select) return;
+      select.innerHTML = CATEGORIES.map(cat => {
+        const count = cat === 'すべて'
+          ? state.recipes.length
+          : (cat === 'お気に入り'
+            ? state.recipes.filter(r => r.isFavorite).length
+            : state.recipes.filter(r => r.category === cat).length);
+        const label = CATEGORY_LABELS[cat] || cat;
+        const selected = state.selectedCategory === cat ? ' selected' : '';
+        return `<option value="${escapeHtml(cat)}"${selected}>${label} (${count})</option>`;
       }).join('');
+      select.value = state.selectedCategory;
     }
 
     function renderRecipeGrid() {
       const filtered = getFilteredRecipes();
       const grid = document.getElementById('recipe-grid');
       const empty = document.getElementById('empty-state');
-      document.getElementById('recipe-count-label').textContent = `${filtered.length}件のレシピ`;
+      const countEl = document.getElementById('recipe-count-label');
+      if (countEl) {
+        countEl.textContent = state.searchQuery ? `${filtered.length}件ヒット` : `${filtered.length}件`;
+      }
 
       if (filtered.length === 0) {
         grid.innerHTML = '';
