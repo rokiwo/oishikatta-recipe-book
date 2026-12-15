@@ -581,7 +581,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.3（合わせ調味料A/B統一ルール＆見出し自動継承）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.4（材料A/B 1列整列・分量レイアウト最適化）</p>
       </div>
     </div>
   </div>
@@ -2135,24 +2135,48 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       return 'bg-amber-500 text-white';
     }
 
+    function getGroupRowBgClass(tag) {
+      if (tag === 'A') return 'bg-orange-50/40';
+      if (tag === 'B') return 'bg-sky-50/40';
+      if (tag === 'C') return 'bg-emerald-50/40';
+      if (tag) return 'bg-amber-50/40';
+      return '';
+    }
+
     function normalizeGroupTag(raw) {
       return String(raw || '').normalize('NFKC').toUpperCase();
     }
 
-    function formatIngredientNameHtml(rawName, done) {
+    function parseIngredientDisplay(rawName) {
       const name = String(rawName || '').trim();
       const mLetter = name.match(/^[\[【（(]([A-Za-zＡ-Ｚ])[】\]）)]\s*(.+)$/);
       if (mLetter) {
-        const tag = normalizeGroupTag(mLetter[1]);
-        const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(tag);
-        return `<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 mr-1.5 rounded-md text-[11px] font-bold align-middle ${cls}">${escapeHtml(tag)}</span>${escapeHtml(mLetter[2])}`;
+        return { groupTag: normalizeGroupTag(mLetter[1]), cleanName: mLetter[2].trim() };
       }
       const mSym = name.match(/^([★☆◎●○◆◇▲△])\s*(.+)$/);
       if (mSym) {
-        const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(mSym[1]);
-        return `<span class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 mr-1.5 rounded-md text-[11px] font-bold align-middle ${cls}">${escapeHtml(mSym[1])}</span>${escapeHtml(mSym[2])}`;
+        return { groupTag: mSym[1], cleanName: mSym[2].trim() };
       }
-      return escapeHtml(name);
+      return { groupTag: '', cleanName: name };
+    }
+
+    function formatIngredientNameHtml(rawName, done) {
+      const { groupTag, cleanName } = parseIngredientDisplay(rawName);
+      if (groupTag) {
+        const cls = done ? 'bg-stone-300 text-white' : getGroupBadgeClass(groupTag);
+        return `<span class="shrink-0 w-5 h-5 rounded-md inline-flex items-center justify-center text-[11px] font-bold ${cls}">${escapeHtml(groupTag)}</span><span class="min-w-0 break-words leading-snug">${escapeHtml(cleanName)}</span>`;
+      }
+      return `<span class="min-w-0 break-words leading-snug">${escapeHtml(cleanName)}</span>`;
+    }
+
+    function formatIngredientAmountHtml(rawAmount, done) {
+      const amt = String(rawAmount || '').trim();
+      if (!amt) return '';
+      const m = amt.match(/^(.+?)\s*([（(][^）)]+[）)])$/);
+      if (m) {
+        return `<span class="block text-xs font-bold leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(m[1].trim())}</span><span class="block text-[10px] font-normal leading-tight mt-0.5 ${done ? 'line-through text-stone-400' : 'text-stone-500'}">${escapeHtml(m[2].trim())}</span>`;
+      }
+      return `<span class="block text-xs font-bold leading-snug ${done ? 'line-through text-stone-400' : 'text-stone-700'}">${escapeHtml(amt)}</span>`;
     }
 
     function formatStepTextHtml(rawStep, done, activeGroups) {
@@ -2178,8 +2202,8 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       const steps = r.steps || [];
       const activeGroups = new Set();
       ings.forEach(ing => {
-        const m = String((ing && ing.name) || '').trim().match(/^[\[【（(]([A-Da-dＡ-Ｄ])[】\]）)]/);
-        if (m) activeGroups.add(normalizeGroupTag(m[1]));
+        const { groupTag } = parseIngredientDisplay(ing && ing.name);
+        if (groupTag && /^[A-D]$/.test(groupTag)) activeGroups.add(groupTag);
       });
       document.getElementById('detail-ing-progress').textContent = ings.length ? `(${state.checkedIngredients.size}/${ings.length})` : '';
       document.getElementById('detail-step-progress').textContent = steps.length ? `(${state.checkedSteps.size}/${steps.length})` : '';
@@ -2187,13 +2211,15 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       document.getElementById('detail-ingredients').innerHTML = ings.length
         ? ings.map((ing, i) => {
             const done = state.checkedIngredients.has(i);
+            const { groupTag } = parseIngredientDisplay(ing && ing.name);
+            const rowBg = done ? 'bg-stone-100' : getGroupRowBgClass(groupTag);
             return `
-              <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-4 py-3 flex items-center justify-between gap-3 select-none active:bg-stone-100 ${done ? 'bg-stone-100' : ''}">
-                <div class="flex items-center gap-2.5 min-w-0">
+              <li onclick="toggleIngredientCheck(${i})" class="cursor-pointer px-3.5 py-2.5 flex items-center justify-between gap-2.5 select-none active:bg-stone-100 ${rowBg}">
+                <div class="flex items-center gap-2 min-w-0 flex-1">
                   <span class="w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold shrink-0 ${done ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-stone-300 bg-white'}">${done ? '✓' : ''}</span>
-                  <span class="text-sm font-medium ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${formatIngredientNameHtml(ing.name, done)}</span>
+                  <div class="flex items-center gap-1.5 min-w-0 flex-1 text-sm font-medium ${done ? 'line-through text-stone-400' : 'text-stone-800'}">${formatIngredientNameHtml(ing.name, done)}</div>
                 </div>
-                <span class="text-xs font-bold shrink-0 ${done ? 'line-through text-stone-400' : 'text-stone-600'}">${escapeHtml(ing.amount || '')}</span>
+                <div class="text-right max-w-[44%] min-w-0 break-words">${formatIngredientAmountHtml(ing.amount, done)}</div>
               </li>`;
           }).join('')
         : '<li class="px-4 py-3 text-xs text-stone-400">材料が未登録です</li>';
