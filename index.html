@@ -587,7 +587,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.7（編集画面確実前面化・詳細画面からの写真削除対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.8（コンパクトカードUI・写真IndexedDB永久キャッシュ＆爆速表示）</p>
       </div>
     </div>
   </div>
@@ -878,9 +878,11 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       editingRecipeId: null,
       saveRating: 5,
       savePhotoDataUrl: '',
+      savePhotoThumb: '',
       saveKeepExistingPhoto: false,
       saveExistingPhotoUrl: '',
       saveExistingPhotoFileId: '',
+      saveExistingPhotoThumb: '',
       pastePhotoDataUrl: '',
       detailRecipeId: null,
       checkedIngredients: new Set(),
@@ -968,6 +970,67 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
     const photoMemoryCache = new Map();
     const photoPendingRequests = new Map();
+    let photoDbPromise = null;
+
+    function openPhotoDb() {
+      if (photoDbPromise) return photoDbPromise;
+      if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+      photoDbPromise = new Promise(resolve => {
+        try {
+          const req = indexedDB.open('recipebook_photos_db_v1', 1);
+          req.onupgradeneeded = (ev) => {
+            const db = ev.target.result;
+            if (!db.objectStoreNames.contains('photos')) {
+              db.createObjectStore('photos');
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (e) {
+          resolve(null);
+        }
+      });
+      return photoDbPromise;
+    }
+
+    async function idbGetPhoto(fileId) {
+      const db = await openPhotoDb();
+      if (!db) return '';
+      return new Promise(resolve => {
+        try {
+          const tx = db.transaction('photos', 'readonly');
+          const req = tx.objectStore('photos').get(fileId);
+          req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : '');
+          req.onerror = () => resolve('');
+        } catch (e) { resolve(''); }
+      });
+    }
+
+    async function idbSetPhoto(fileId, dataUrl) {
+      const db = await openPhotoDb();
+      if (!db || !fileId || !dataUrl) return;
+      return new Promise(resolve => {
+        try {
+          const tx = db.transaction('photos', 'readwrite');
+          tx.objectStore('photos').put(dataUrl, fileId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) { resolve(); }
+      });
+    }
+
+    async function idbDeletePhoto(fileId) {
+      const db = await openPhotoDb();
+      if (!db || !fileId) return;
+      return new Promise(resolve => {
+        try {
+          const tx = db.transaction('photos', 'readwrite');
+          tx.objectStore('photos').delete(fileId);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) { resolve(); }
+      });
+    }
 
     function getCachedPhotoDataUrl(fileId) {
       if (!fileId) return '';
@@ -986,12 +1049,25 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       if (!fileId || !dataUrl) return;
       photoMemoryCache.set(fileId, dataUrl);
       try { sessionStorage.setItem('rb_photo_' + fileId, dataUrl); } catch (e) {}
+      idbSetPhoto(fileId, dataUrl);
+    }
+
+    function deleteCachedPhotoDataUrl(fileId) {
+      if (!fileId) return;
+      photoMemoryCache.delete(fileId);
+      try { sessionStorage.removeItem('rb_photo_' + fileId); } catch (e) {}
+      idbDeletePhoto(fileId);
     }
 
     async function fetchGasPhotoDataUrl(fileId) {
       if (!fileId) return '';
-      const cached = getCachedPhotoDataUrl(fileId);
-      if (cached) return cached;
+      const mem = getCachedPhotoDataUrl(fileId);
+      if (mem) return mem;
+      const fromDb = await idbGetPhoto(fileId);
+      if (fromDb) {
+        photoMemoryCache.set(fileId, fromDb);
+        return fromDb;
+      }
       if (photoPendingRequests.has(fileId)) return photoPendingRequests.get(fileId);
 
       const req = (async () => {
@@ -1028,51 +1104,109 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       return req;
     }
 
-    function resolveRecipePhotoInfo(r) {
-      if (!r) return { hasPhoto: false, immediateSrc: '', gasFileId: '' };
-      if (r.photoFileId) {
-        const cached = getCachedPhotoDataUrl(r.photoFileId);
-        if (cached) return { hasPhoto: true, immediateSrc: cached, gasFileId: r.photoFileId };
-        if (r.photoUrl && r.photoUrl.startsWith('data:image/')) {
-          return { hasPhoto: true, immediateSrc: r.photoUrl, gasFileId: r.photoFileId };
+    async function fetchGasPhotosBatch(fileIds) {
+      const unique = [...new Set(fileIds.filter(Boolean))];
+      if (unique.length === 0) return {};
+      if (unique.length === 1) {
+        const d = await fetchGasPhotoDataUrl(unique[0]);
+        return d ? { [unique[0]]: d } : {};
+      }
+      try {
+        let data;
+        const csv = unique.slice(0, 10).join(',');
+        if (state.isGasHosted) {
+          data = await new Promise((resolve, reject) => {
+            google.script.run
+              .withSuccessHandler(resolve)
+              .withFailureHandler(err => reject(new Error(err.message || String(err))))
+              .apiGetPhotos(state.passcode, csv);
+          });
+        } else {
+          const sep = state.gasUrl.includes('?') ? '&' : '?';
+          const url = `${state.gasUrl}${sep}action=photos&ids=${encodeURIComponent(csv)}&passcode=${encodeURIComponent(state.passcode)}`;
+          const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+          if (!res.ok) throw new Error(`HTTPエラー (${res.status})`);
+          data = await res.json();
         }
-        return { hasPhoto: true, immediateSrc: '', gasFileId: r.photoFileId };
+        const map = (data && data.status === 'ok' && data.photos) ? data.photos : {};
+        Object.keys(map).forEach(fid => {
+          if (map[fid]) setCachedPhotoDataUrl(fid, map[fid]);
+        });
+        return map;
+      } catch (err) {
+        console.error('バッチ画像取得エラー:', err);
+        return {};
       }
-      if (r.photoUrl && !r.photoUrl.startsWith('gas-photo://')) {
-        return { hasPhoto: true, immediateSrc: r.photoUrl, gasFileId: '' };
-      }
-      return { hasPhoto: false, immediateSrc: '', gasFileId: '' };
     }
 
-    function hydrateGasPhotoImages() {
+    function resolveRecipePhotoInfo(r, preferFull) {
+      if (!r) return { hasPhoto: false, immediateSrc: '', gasFileId: '', needsFullUpgrade: false };
+      if (r.photoFileId) {
+        const cachedFull = getCachedPhotoDataUrl(r.photoFileId);
+        if (cachedFull) {
+          return { hasPhoto: true, immediateSrc: cachedFull, gasFileId: r.photoFileId, needsFullUpgrade: false };
+        }
+        if (r.photoThumb && r.photoThumb.startsWith('data:image/')) {
+          return { hasPhoto: true, immediateSrc: r.photoThumb, gasFileId: r.photoFileId, needsFullUpgrade: Boolean(preferFull) };
+        }
+        if (r.photoUrl && r.photoUrl.startsWith('data:image/')) {
+          return { hasPhoto: true, immediateSrc: r.photoUrl, gasFileId: r.photoFileId, needsFullUpgrade: false };
+        }
+        return { hasPhoto: true, immediateSrc: '', gasFileId: r.photoFileId, needsFullUpgrade: true };
+      }
+      if (r.photoUrl && !r.photoUrl.startsWith('gas-photo://')) {
+        return { hasPhoto: true, immediateSrc: r.photoUrl, gasFileId: '', needsFullUpgrade: false };
+      }
+      return { hasPhoto: false, immediateSrc: '', gasFileId: '', needsFullUpgrade: false };
+    }
+
+    function applyPhotoToImgEl(img, dataUrl) {
+      if (!img) return;
+      if (dataUrl) {
+        img.src = dataUrl;
+        img.classList.remove('opacity-0');
+        img.dataset.loaded = '1';
+        const ph = img.parentElement && img.parentElement.querySelector('[data-photo-loader]');
+        if (ph) ph.remove();
+      } else {
+        const ph = img.parentElement && img.parentElement.querySelector('[data-photo-loader]');
+        if (ph) ph.innerHTML = `<span class="text-3xl">${escapeHtml(img.getAttribute('data-emoji') || '🍽️')}</span><span class="text-[10px] font-bold text-stone-500 mt-1">画像を読み込めませんでした</span>`;
+      }
+    }
+
+    async function hydrateGasPhotoImages() {
       if (typeof document === 'undefined' || !document.querySelectorAll || !canConnectDrive()) return;
-      const nodes = document.querySelectorAll('img[data-gas-photo-id]');
-      nodes.forEach(img => {
+      const nodes = [...document.querySelectorAll('img[data-gas-photo-id]')].filter(
+        img => img.dataset.loading !== '1' && img.dataset.loaded !== '1'
+      );
+      if (nodes.length === 0) return;
+
+      const missingNodes = [];
+      for (const img of nodes) {
         const fileId = img.getAttribute('data-gas-photo-id');
-        if (!fileId || img.dataset.loading === '1' || img.dataset.loaded === '1') return;
-        const cached = getCachedPhotoDataUrl(fileId);
-        if (cached) {
-          img.src = cached;
-          img.classList.remove('opacity-0');
-          img.dataset.loaded = '1';
-          const ph = img.parentElement && img.parentElement.querySelector('[data-photo-loader]');
-          if (ph) ph.remove();
-          return;
+        if (!fileId) continue;
+        const mem = getCachedPhotoDataUrl(fileId);
+        if (mem) {
+          applyPhotoToImgEl(img, mem);
+          continue;
+        }
+        const fromDb = await idbGetPhoto(fileId);
+        if (fromDb) {
+          photoMemoryCache.set(fileId, fromDb);
+          applyPhotoToImgEl(img, fromDb);
+          continue;
         }
         img.dataset.loading = '1';
-        fetchGasPhotoDataUrl(fileId).then(dataUrl => {
-          img.dataset.loading = '0';
-          if (dataUrl) {
-            img.src = dataUrl;
-            img.classList.remove('opacity-0');
-            img.dataset.loaded = '1';
-            const ph = img.parentElement && img.parentElement.querySelector('[data-photo-loader]');
-            if (ph) ph.remove();
-          } else {
-            const ph = img.parentElement && img.parentElement.querySelector('[data-photo-loader]');
-            if (ph) ph.innerHTML = `<span class="text-3xl">${escapeHtml(img.getAttribute('data-emoji') || '🍽️')}</span><span class="text-[10px] font-bold text-stone-500 mt-1">画像を読み込めませんでした</span>`;
-          }
-        });
+        missingNodes.push(img);
+      }
+
+      if (missingNodes.length === 0) return;
+      const neededIds = [...new Set(missingNodes.map(img => img.getAttribute('data-gas-photo-id')).filter(Boolean))];
+      const fetchedMap = await fetchGasPhotosBatch(neededIds);
+      missingNodes.forEach(img => {
+        img.dataset.loading = '0';
+        const fid = img.getAttribute('data-gas-photo-id');
+        applyPhotoToImgEl(img, fetchedMap[fid] || getCachedPhotoDataUrl(fid) || '');
       });
     }
 
@@ -1471,51 +1605,39 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       empty.classList.add('hidden');
       grid.innerHTML = filtered.map(r => {
         const grad = CATEGORY_GRADIENTS[r.category] || CATEGORY_GRADIENTS['主菜'];
-        const stars = '★'.repeat(r.rating || 5) + '<span class="text-stone-300">' + '★'.repeat(5 - (r.rating || 5)) + '</span>';
-        const photoInfo = resolveRecipePhotoInfo(r);
-        const tagPills = (r.tags || []).slice(0, 3).map(t => `<span class="px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500 text-[10px] font-medium">#${escapeHtml(t)}</span>`).join('');
+        const photoInfo = resolveRecipePhotoInfo(r, false);
 
-        // 写真が登録されている場合のみ写真ヘッダー、通常（画像なし）は絵文字＆カテゴリカラーのスッキリ見やすいヘッダー
+        // コンパクト設計：カードは「ヘッダー＋タイトル」のみにスッキリ統一
         const headerHtml = photoInfo.hasPhoto
           ? `<div class="relative aspect-[16/10] bg-gradient-to-br ${grad} overflow-hidden">
                ${photoInfo.immediateSrc
                  ? `<img src="${escapeHtml(photoInfo.immediateSrc)}" alt="${escapeHtml(r.title)}" loading="lazy"
                       onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')"
                       class="w-full h-full object-cover" />`
-                 : `<div data-photo-loader="1" class="absolute inset-0 flex flex-col items-center justify-center"><span class="text-3xl">${escapeHtml(r.emoji || '🍽️')}</span><span class="text-[10px] font-bold text-stone-600/80 mt-1">写真を読込中...</span></div>
+                 : `<div data-photo-loader="1" class="absolute inset-0 flex flex-col items-center justify-center"><span class="text-3xl">${escapeHtml(r.emoji || '🍽️')}</span><span class="text-[10px] font-bold text-stone-600/80 mt-1">読込中...</span></div>
                     <img data-gas-photo-id="${escapeHtml(photoInfo.gasFileId)}" data-emoji="${escapeHtml(r.emoji || '🍽️')}" alt="${escapeHtml(r.title)}"
                       class="w-full h-full object-cover opacity-0 transition-opacity duration-200" />`}
-               <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-sm active:scale-90">${r.isFavorite ? '❤️' : '🤍'}</button>
-               <div class="absolute bottom-2 left-2 flex items-center gap-1">
+               <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-white/95 shadow-sm flex items-center justify-center text-xs active:scale-90">${r.isFavorite ? '❤️' : '🤍'}</button>
+               <div class="absolute bottom-1.5 left-1.5 flex items-center gap-1">
                  <span class="px-2 py-0.5 rounded-full bg-stone-900/70 text-white text-[10px] font-bold">⏱ ${escapeHtml(r.cookTime || '15分')}</span>
                </div>
              </div>`
-          : `<div class="relative px-3.5 pt-3 pb-2.5 bg-gradient-to-br ${grad} flex items-center justify-between gap-2">
+          : `<div class="relative px-3 py-2.5 bg-gradient-to-br ${grad} flex items-center justify-between gap-2">
                <div class="flex items-center gap-2 min-w-0">
-                 <span class="w-10 h-10 rounded-2xl bg-white/90 shadow-sm flex items-center justify-center text-2xl shrink-0">${escapeHtml(r.emoji || '🍽️')}</span>
+                 <span class="w-9 h-9 rounded-xl bg-white/90 shadow-sm flex items-center justify-center text-xl shrink-0">${escapeHtml(r.emoji || '🍽️')}</span>
                  <div class="min-w-0">
-                   <span class="block text-[10px] font-bold text-stone-700">${escapeHtml(r.category || '主菜')}</span>
-                   <span class="block text-[10px] font-semibold text-stone-600">⏱ ${escapeHtml(r.cookTime || '15分')}</span>
+                   <span class="block text-[10px] font-bold text-stone-700 leading-tight">${escapeHtml(r.category || '主菜')}</span>
+                   <span class="block text-[10px] font-semibold text-stone-600 leading-tight mt-0.5">⏱ ${escapeHtml(r.cookTime || '15分')}</span>
                  </div>
                </div>
-               <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="w-8 h-8 rounded-full bg-white/90 shadow-sm flex items-center justify-center text-sm shrink-0 active:scale-90">${r.isFavorite ? '❤️' : '🤍'}</button>
+               <button type="button" onclick="event.stopPropagation(); toggleFavorite('${escapeJs(r.id)}')" aria-label="お気に入り切替" class="w-7 h-7 rounded-full bg-white/90 shadow-sm flex items-center justify-center text-xs shrink-0 active:scale-90">${r.isFavorite ? '❤️' : '🤍'}</button>
              </div>`;
 
         return `
-          <article onclick="openDetailModal('${escapeJs(r.id)}')" class="cursor-pointer bg-white rounded-2xl md:rounded-3xl border border-stone-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col active:scale-[0.98]">
+          <article onclick="openDetailModal('${escapeJs(r.id)}')" class="cursor-pointer bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col active:scale-[0.98]">
             ${headerHtml}
-            <div class="p-3 flex-1 flex flex-col justify-between gap-2">
-              <div>
-                <h3 class="text-xs md:text-sm font-bold text-stone-800 leading-snug line-clamp-2">${escapeHtml(r.title)}</h3>
-                ${tagPills ? `<div class="flex flex-wrap gap-1 mt-1.5">${tagPills}</div>` : ''}
-              </div>
-              <div>
-                <div class="flex items-center justify-between gap-1 mb-1">
-                  <span class="text-xs text-amber-400 leading-none">${stars}</span>
-                  ${r.source ? `<span class="text-[10px] font-bold text-stone-400">${escapeHtml(r.source)}</span>` : ''}
-                </div>
-                <p class="text-[11px] text-stone-500 line-clamp-2 leading-relaxed">${escapeHtml(r.memo || 'タップして材料・作り方をみる')}</p>
-              </div>
+            <div class="px-2.5 py-2 flex-1 flex items-center">
+              <h3 class="text-xs md:text-sm font-bold text-stone-800 leading-snug line-clamp-2">${escapeHtml(r.title)}</h3>
             </div>
           </article>
         `;
@@ -2084,8 +2206,10 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       renderSaveStars();
 
       state.savePhotoDataUrl = r.photoDataUrl || '';
+      state.savePhotoThumb = r.photoThumb || '';
       state.saveExistingPhotoUrl = r.photoUrl || '';
       state.saveExistingPhotoFileId = r.photoFileId || '';
+      state.saveExistingPhotoThumb = r.photoThumb || '';
       state.saveKeepExistingPhoto = Boolean((r.photoUrl || r.photoFileId) && !r.photoDataUrl);
       updateSavePhotoPreview();
 
@@ -2119,10 +2243,15 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       try {
-        state.savePhotoDataUrl = await compressImageToDataUrl(file, 1200, 0.82);
+        const [fullUrl, thumbUrl] = await Promise.all([
+          compressImageToDataUrl(file, 900, 0.78),
+          compressImageToDataUrl(file, 320, 0.72)
+        ]);
+        state.savePhotoDataUrl = fullUrl;
+        state.savePhotoThumb = thumbUrl;
         state.saveKeepExistingPhoto = false;
         updateSavePhotoPreview();
-        showToast('写真を読み込みました（自動圧縮済）', 'success');
+        showToast('写真を読み込みました（軽量圧縮済）', 'success');
       } catch (err) {
         showToast('画像の読み込みに失敗しました', 'error');
       }
@@ -2131,6 +2260,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
     function clearSavePhoto() {
       state.savePhotoDataUrl = '';
+      state.savePhotoThumb = '';
       state.saveKeepExistingPhoto = false;
       updateSavePhotoPreview();
     }
@@ -2205,11 +2335,16 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         source: document.getElementById('save-source').value.trim() || 'Gemini',
         savedAt: (existing && existing.savedAt) || today,
         photoUrl: state.saveKeepExistingPhoto ? state.saveExistingPhotoUrl : '',
-        photoFileId: state.saveKeepExistingPhoto ? state.saveExistingPhotoFileId : ''
+        photoFileId: state.saveKeepExistingPhoto ? state.saveExistingPhotoFileId : '',
+        photoThumb: state.saveKeepExistingPhoto ? state.saveExistingPhotoThumb : ''
       };
 
-      if (state.savePhotoDataUrl) payloadRecipe.photoDataUrl = state.savePhotoDataUrl;
-      else if (existing && existing.photoFileId && !state.saveKeepExistingPhoto) payloadRecipe.removePhoto = true;
+      if (state.savePhotoDataUrl) {
+        payloadRecipe.photoDataUrl = state.savePhotoDataUrl;
+        if (state.savePhotoThumb) payloadRecipe.photoThumb = state.savePhotoThumb;
+      } else if (existing && existing.photoFileId && !state.saveKeepExistingPhoto) {
+        payloadRecipe.removePhoto = true;
+      }
 
       const btn = document.getElementById('save-submit-btn');
       btn.disabled = true;
@@ -2222,6 +2357,8 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
           if (res.status !== 'ok') throw new Error(res.message || '保存に失敗しました');
           if (uploadedDataUrl && res.recipe && res.recipe.photoFileId) {
             setCachedPhotoDataUrl(res.recipe.photoFileId, uploadedDataUrl);
+          } else if (payloadRecipe.removePhoto && existing && existing.photoFileId) {
+            deleteCachedPhotoDataUrl(existing.photoFileId);
           }
           upsertLocalRecipeList(res.recipe);
           if (res.docWarning) {
@@ -2277,15 +2414,18 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
     function renderDetailContent(r) {
       const grad = CATEGORY_GRADIENTS[r.category] || CATEGORY_GRADIENTS['主菜'];
       const hero = document.getElementById('detail-hero');
-      const photoInfo = resolveRecipePhotoInfo(r);
+      const photoInfo = resolveRecipePhotoInfo(r, true);
 
       const photoDelBtn = document.getElementById('detail-photo-delete-btn');
       if (photoDelBtn) photoDelBtn.classList.toggle('hidden', !photoInfo.hasPhoto);
 
       if (photoInfo.hasPhoto) {
         hero.className = `relative w-full h-52 sm:h-60 bg-gradient-to-br ${grad} flex items-center justify-center overflow-hidden`;
-        if (photoInfo.immediateSrc) {
+        if (photoInfo.immediateSrc && !photoInfo.needsFullUpgrade) {
           hero.innerHTML = `<img src="${escapeHtml(photoInfo.immediateSrc)}" alt="${escapeHtml(r.title)}" onerror="handleDriveImageError(this, '${escapeHtml(r.emoji || '🍽️')}', '${grad}')" class="w-full h-full object-cover" />`;
+        } else if (photoInfo.immediateSrc && photoInfo.needsFullUpgrade) {
+          hero.innerHTML = `<img src="${escapeHtml(photoInfo.immediateSrc)}" data-gas-photo-id="${escapeHtml(photoInfo.gasFileId)}" data-emoji="${escapeHtml(r.emoji || '🍽️')}" alt="${escapeHtml(r.title)}" class="w-full h-full object-cover" />`;
+          hydrateGasPhotoImages();
         } else {
           hero.innerHTML = `<div data-photo-loader="1" class="absolute inset-0 flex flex-col items-center justify-center"><span class="text-5xl drop-shadow-sm">${escapeHtml(r.emoji || '🍽️')}</span><span class="text-xs font-bold text-stone-600 mt-1.5">写真を読込中...</span></div>
             <img data-gas-photo-id="${escapeHtml(photoInfo.gasFileId)}" data-emoji="${escapeHtml(r.emoji || '🍽️')}" alt="${escapeHtml(r.title)}" class="w-full h-full object-cover opacity-0 transition-opacity duration-200" />`;
@@ -2569,11 +2709,14 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       const r = state.recipes.find(item => item.id === state.detailRecipeId);
       if (!r) return;
 
-      showToast('写真を圧縮して保存しています...', 'info');
+      showToast('写真を軽量圧縮して保存しています...', 'info');
       try {
-        const dataUrl = await compressImageToDataUrl(file, 1200, 0.82);
+        const [dataUrl, thumbUrl] = await Promise.all([
+          compressImageToDataUrl(file, 900, 0.78),
+          compressImageToDataUrl(file, 320, 0.72)
+        ]);
         if (state.isConnected) {
-          const res = await callGasPost({ action: 'update', recipe: { id: r.id, photoDataUrl: dataUrl } });
+          const res = await callGasPost({ action: 'update', recipe: { id: r.id, photoDataUrl: dataUrl, photoThumb: thumbUrl } });
           if (res.status !== 'ok') throw new Error(res.message || '写真の保存に失敗しました');
           if (res.recipe && res.recipe.photoFileId) {
             setCachedPhotoDataUrl(res.recipe.photoFileId, dataUrl);
@@ -2583,6 +2726,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
           showToast('写真をGoogleドライブに保存しました！', 'success');
         } else {
           r.photoUrl = dataUrl;
+          r.photoThumb = thumbUrl;
           persistLocalRecipes();
           renderDetailContent(r);
           renderRecipeGrid();
@@ -2605,8 +2749,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
           const res = await callGasPost({ action: 'update', recipe: { id: r.id, removePhoto: true } });
           if (res.status !== 'ok') throw new Error(res.message || '写真の削除に失敗しました');
           if (oldFileId) {
-            photoMemoryCache.delete(oldFileId);
-            try { sessionStorage.removeItem('rb_photo_' + oldFileId); } catch (e) {}
+            deleteCachedPhotoDataUrl(oldFileId);
           }
           upsertLocalRecipeList(res.recipe);
           renderDetailContent(res.recipe);

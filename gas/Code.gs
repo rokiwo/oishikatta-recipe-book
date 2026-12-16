@@ -65,6 +65,15 @@ function doGet(e) {
     }
   }
 
+  if (params.action === 'photos') {
+    try {
+      verifyPasscode_(params.passcode || '');
+      return jsonResponse_(getPhotosBatchByIds_(params.ids || ''));
+    } catch (err) {
+      return jsonResponse_({ status: 'error', message: err.message || String(err) });
+    }
+  }
+
   if (params.action === 'list' || params.action === 'refresh' || params.action === 'sync') {
     try {
       verifyPasscode_(params.passcode || '');
@@ -121,6 +130,15 @@ function apiGetPhoto(passcode, fileId) {
   try {
     verifyPasscode_(passcode || '');
     return getPhotoDataUrlById_(fileId || '');
+  } catch (err) {
+    return { status: 'error', message: err.message || String(err) };
+  }
+}
+
+function apiGetPhotos(passcode, idsCsv) {
+  try {
+    verifyPasscode_(passcode || '');
+    return getPhotosBatchByIds_(idsCsv || '');
   } catch (err) {
     return { status: 'error', message: err.message || String(err) };
   }
@@ -655,6 +673,24 @@ function getPhotoDataUrlById_(rawFileId) {
   };
 }
 
+function getPhotosBatchByIds_(rawIdsCsv) {
+  const ids = String(rawIdsCsv || '')
+    .split(',')
+    .map(function (s) { return s.trim(); })
+    .filter(Boolean)
+    .slice(0, 10);
+  const photos = {};
+  ids.forEach(function (fid) {
+    try {
+      const res = getPhotoDataUrlById_(fid);
+      if (res && res.dataUrl) photos[fid] = res.dataUrl;
+    } catch (err) {
+      Logger.log('バッチ画像取得スキップ (' + fid + '): ' + err.message);
+    }
+  });
+  return { status: 'ok', photos: photos };
+}
+
 function saveBase64Image_(folder, recipeId, photoDataUrl) {
   const match = String(photoDataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
   if (!match) return null;
@@ -743,6 +779,7 @@ function normalizeRecipe_(input, existing) {
     humanDocUrl: input.humanDocUrl !== undefined ? input.humanDocUrl : (base.humanDocUrl || ''),
     photoUrl: input.photoUrl !== undefined ? input.photoUrl : (base.photoUrl || ''),
     photoFileId: input.photoFileId !== undefined ? input.photoFileId : (base.photoFileId || ''),
+    photoThumb: input.photoThumb !== undefined ? input.photoThumb : (base.photoThumb || ''),
     savedAt: input.savedAt || base.savedAt || dateStr
   };
 }
@@ -773,6 +810,7 @@ function saveRecipe_(raw) {
       recipe.photoUrl = img.photoUrl;
       recipe.photoFileId = img.photoFileId;
     }
+    if (raw.photoThumb) recipe.photoThumb = String(raw.photoThumb);
   }
 
   // 3. 人間＆Geminiスキル用のGoogleドキュメントを作成
@@ -845,6 +883,7 @@ function updateRecipe_(raw) {
         trashFileByIdSafe_(oldPhotoId);
       }
     }
+    if (raw.photoThumb) recipe.photoThumb = String(raw.photoThumb);
   } else if (raw.removePhoto === true) {
     if (existing && existing.photoFileId) {
       trashFileByIdSafe_(existing.photoFileId);
@@ -852,6 +891,7 @@ function updateRecipe_(raw) {
     trashAllImagesInFolder_(recipeFolder);
     recipe.photoUrl = '';
     recipe.photoFileId = '';
+    recipe.photoThumb = '';
   }
 
   // 人間＆Geminiスキル用のGoogleドキュメントも最新内容へ同期更新
