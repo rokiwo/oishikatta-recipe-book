@@ -340,8 +340,92 @@
     </div>
   </nav>
 
-  <!-- ==================== モーダル1：食後30秒保存・編集モーダル ==================== -->
-  <div id="save-modal" class="hidden fixed inset-0 z-[55] bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'save-modal')">
+  <!-- ==================== モーダル2：レシピ詳細＆調理モード ==================== -->
+  <div id="detail-modal" style="z-index: 50;" class="hidden fixed inset-0 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'detail-modal')">
+    <div class="modal-sheet bg-white w-full md:max-w-2xl max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div id="detail-scroll" class="overflow-y-auto flex-1">
+        <div class="relative">
+          <div id="detail-hero" class="w-full bg-stone-100 flex items-center justify-center overflow-hidden"></div>
+          <div class="absolute top-3 left-3 right-3 flex items-center justify-between">
+            <button type="button" onclick="closeModal('detail-modal')" class="w-9 h-9 rounded-full bg-white/95 text-stone-700 shadow font-bold flex items-center justify-center active:scale-95">✕</button>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="openEditFromDetail()" class="w-9 h-9 rounded-full bg-white/90 text-stone-700 shadow flex items-center justify-center text-sm active:scale-95" title="レシピを編集">
+                ✏️
+              </button>
+              <label class="w-9 h-9 rounded-full bg-white/90 text-stone-600 shadow flex items-center justify-center text-sm active:scale-95" title="実物写真を追加・変更">
+                <span>📷</span>
+                <input id="detail-photo-input" type="file" accept="image/*" class="hidden" onchange="handleDetailPhotoUpload(event)" />
+              </label>
+              <button type="button" id="detail-fav-btn" onclick="toggleDetailFavorite()" class="w-9 h-9 rounded-full bg-white/95 shadow flex items-center justify-center text-base active:scale-95"></button>
+            </div>
+          </div>
+          <button type="button" id="detail-photo-delete-btn" onclick="removeDetailPhoto()" class="hidden absolute bottom-2.5 right-3 px-2.5 py-1 rounded-full bg-stone-900/75 hover:bg-red-600 text-white text-[11px] font-bold shadow active:scale-95 transition">
+            🗑️ 写真を消す
+          </button>
+        </div>
+
+        <div class="px-4 py-4 space-y-4">
+          <div>
+            <div class="flex flex-wrap items-center gap-1.5 mb-2">
+              <span id="detail-category" class="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"></span>
+              <span id="detail-cookTime" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
+              <span id="detail-servings" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
+              <span id="detail-source" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold"></span>
+            </div>
+
+            <h2 id="detail-title" class="text-xl font-bold text-stone-800 leading-snug"></h2>
+            <div class="flex items-center justify-between mt-2.5">
+              <div id="detail-stars" class="flex items-center gap-1"></div>
+              <span id="detail-savedAt" class="text-[11px] text-stone-400"></span>
+            </div>
+            <div id="detail-tags" class="flex flex-wrap gap-1.5 mt-3"></div>
+          </div>
+
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-bold text-amber-900">📝 感想・次回の改善メモ</label>
+              <span id="detail-memo-status" class="text-[11px] font-bold text-emerald-700"></span>
+            </div>
+            <textarea
+              id="detail-memo"
+              rows="2"
+              oninput="handleDetailMemoInput(this.value)"
+              placeholder="味つけのコツや家族の反応をメモ（自動保存されます）..."
+              class="w-full bg-white px-3 py-2 rounded-xl border border-amber-200 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-orange-400"
+            ></textarea>
+          </div>
+
+          <div class="flex items-center justify-between bg-stone-50 rounded-2xl px-3.5 py-2.5 border border-stone-200">
+            <span class="text-xs font-bold text-stone-700">👨‍🍳 調理モード（タップでチェック）</span>
+            <button type="button" onclick="resetCookingChecks()" class="text-[11px] font-bold text-stone-500 hover:text-orange-600">リセット</button>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-bold text-stone-800 mb-2.5">🧺 材料 <span id="detail-ing-progress" class="text-xs font-normal text-stone-400 ml-1"></span></h3>
+            <ul id="detail-ingredients" class="divide-y divide-stone-100 bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden"></ul>
+          </div>
+
+          <div>
+            <h3 class="text-sm font-bold text-stone-800 mb-2.5">🔥 作り方 <span id="detail-step-progress" class="text-xs font-normal text-stone-400 ml-1"></span></h3>
+            <ol id="detail-steps" class="space-y-2.5"></ol>
+          </div>
+
+          <div class="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 pb-14 safe-pb">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="openEditFromDetail()" class="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 編集</button>
+              <button type="button" onclick="copyCurrentRecipeAsCodeBlock()" class="px-3 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold active:scale-95">📋 コピー</button>
+              <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">📄 ドキュメント</a>
+              <a id="detail-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">📁 フォルダ</a>
+            </div>
+            <button type="button" onclick="requestDeleteRecipe()" class="px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold active:scale-95">🗑️ 削除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== モーダル1：食後30秒保存・編集モーダル（詳細モーダルより確実に前面表示） ==================== -->
+  <div id="save-modal" style="z-index: 60;" class="hidden fixed inset-0 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'save-modal')">
     <div class="modal-sheet bg-white w-full md:max-w-xl max-h-[90vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
       <div class="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
         <div>
@@ -420,10 +504,10 @@
               <label class="block text-[11px] font-bold text-stone-500 mb-1">料理写真（必要な場合のみ・任意）</label>
               <div id="save-photo-preview-wrap" class="hidden relative mb-2 rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
                 <img id="save-photo-preview" src="" alt="料理写真プレビュー" class="w-full h-36 object-cover" />
-                <button type="button" onclick="clearSavePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-stone-900/75 text-white text-xs font-bold">外す</button>
+                <button type="button" onclick="clearSavePhoto()" class="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-stone-900/75 hover:bg-red-600 text-white text-xs font-bold">🗑️ 写真を消す</button>
               </div>
               <label class="w-full py-2 px-3 rounded-xl border border-dashed border-stone-300 bg-white hover:bg-orange-50 flex items-center justify-center gap-1.5 text-xs font-bold text-stone-600">
-                <span>📷 実物写真を添付（任意）</span>
+                <span>📷 実物写真を添付・変更（任意）</span>
                 <input id="save-photo-input" type="file" accept="image/*" class="hidden" onchange="handleSavePhotoSelect(event)" />
               </label>
             </div>
@@ -434,84 +518,6 @@
       <div class="px-5 py-3.5 border-t border-stone-100 bg-white flex items-center gap-2.5 shrink-0 safe-pb">
         <button type="button" onclick="closeModal('save-modal')" class="px-4 py-3 rounded-2xl bg-stone-100 text-stone-600 text-sm font-bold active:scale-95 transition">キャンセル</button>
         <button type="button" id="save-submit-btn" onclick="submitSaveModal()" class="flex-1 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold shadow-md active:scale-95 transition">✓ レシピ帳に保存する</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================== モーダル2：レシピ詳細＆調理モード ==================== -->
-  <div id="detail-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4" onclick="backdropClose(event, 'detail-modal')">
-    <div class="modal-sheet bg-white w-full md:max-w-2xl max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-      <div id="detail-scroll" class="overflow-y-auto flex-1">
-        <div class="relative">
-          <div id="detail-hero" class="w-full bg-stone-100 flex items-center justify-center overflow-hidden"></div>
-          <div class="absolute top-3 left-3 right-3 flex items-center justify-between">
-            <button type="button" onclick="closeModal('detail-modal')" class="w-9 h-9 rounded-full bg-white/95 text-stone-700 shadow font-bold flex items-center justify-center active:scale-95">✕</button>
-            <div class="flex items-center gap-2">
-              <label class="w-9 h-9 rounded-full bg-white/90 text-stone-600 shadow flex items-center justify-center text-sm active:scale-95" title="実物写真を添付（任意）">
-                <span>📷</span>
-                <input id="detail-photo-input" type="file" accept="image/*" class="hidden" onchange="handleDetailPhotoUpload(event)" />
-              </label>
-              <button type="button" id="detail-fav-btn" onclick="toggleDetailFavorite()" class="w-9 h-9 rounded-full bg-white/95 shadow flex items-center justify-center text-base active:scale-95"></button>
-            </div>
-          </div>
-        </div>
-
-        <div class="px-4 py-4 space-y-4">
-          <div>
-            <div class="flex flex-wrap items-center gap-1.5 mb-2">
-              <span id="detail-category" class="px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-bold"></span>
-              <span id="detail-cookTime" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
-              <span id="detail-servings" class="px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-600 text-[11px] font-semibold"></span>
-              <span id="detail-source" class="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold"></span>
-            </div>
-
-            <h2 id="detail-title" class="text-xl font-bold text-stone-800 leading-snug"></h2>
-            <div class="flex items-center justify-between mt-2.5">
-              <div id="detail-stars" class="flex items-center gap-1"></div>
-              <span id="detail-savedAt" class="text-[11px] text-stone-400"></span>
-            </div>
-            <div id="detail-tags" class="flex flex-wrap gap-1.5 mt-3"></div>
-          </div>
-
-          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5">
-            <div class="flex items-center justify-between mb-1.5">
-              <label class="text-xs font-bold text-amber-900">📝 感想・次回の改善メモ</label>
-              <span id="detail-memo-status" class="text-[11px] font-bold text-emerald-700"></span>
-            </div>
-            <textarea
-              id="detail-memo"
-              rows="2"
-              oninput="handleDetailMemoInput(this.value)"
-              placeholder="味つけのコツや家族の反応をメモ（自動保存されます）..."
-              class="w-full bg-white px-3 py-2 rounded-xl border border-amber-200 text-sm text-stone-700 focus:outline-none focus:ring-2 focus:ring-orange-400"
-            ></textarea>
-          </div>
-
-          <div class="flex items-center justify-between bg-stone-50 rounded-2xl px-3.5 py-2.5 border border-stone-200">
-            <span class="text-xs font-bold text-stone-700">👨‍🍳 調理モード（タップでチェック）</span>
-            <button type="button" onclick="resetCookingChecks()" class="text-[11px] font-bold text-stone-500 hover:text-orange-600">リセット</button>
-          </div>
-
-          <div>
-            <h3 class="text-sm font-bold text-stone-800 mb-2.5">🧺 材料 <span id="detail-ing-progress" class="text-xs font-normal text-stone-400 ml-1"></span></h3>
-            <ul id="detail-ingredients" class="divide-y divide-stone-100 bg-stone-50 rounded-2xl border border-stone-200 overflow-hidden"></ul>
-          </div>
-
-          <div>
-            <h3 class="text-sm font-bold text-stone-800 mb-2.5">🔥 作り方 <span id="detail-step-progress" class="text-xs font-normal text-stone-400 ml-1"></span></h3>
-            <ol id="detail-steps" class="space-y-2.5"></ol>
-          </div>
-
-          <div class="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 pb-6 safe-pb">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <button type="button" onclick="openEditFromDetail()" class="px-3 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold active:scale-95">✏️ 編集</button>
-              <button type="button" onclick="copyCurrentRecipeAsCodeBlock()" class="px-3 py-2.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 text-xs font-bold active:scale-95">📋 コピー</button>
-              <a id="detail-doc-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold">📄 ドキュメント</a>
-              <a id="detail-folder-link" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold">📁 フォルダ</a>
-            </div>
-            <button type="button" onclick="requestDeleteRecipe()" class="px-3 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold active:scale-95">🗑️ 削除</button>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -581,7 +587,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.6（編集モーダル前面修正・写真プライベート認証配信対応）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.7（編集画面確実前面化・詳細画面からの写真削除対応）</p>
       </div>
     </div>
   </div>
@@ -644,7 +650,7 @@
   </div>
 
   <!-- ==================== カスタム削除確認ダイアログ ==================== -->
-  <div id="confirm-modal" class="hidden fixed inset-0 z-[60] bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="backdropClose(event, 'confirm-modal')">
+  <div id="confirm-modal" style="z-index: 65;" class="hidden fixed inset-0 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="backdropClose(event, 'confirm-modal')">
     <div class="modal-sheet bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
       <div>
         <h4 class="text-base font-bold text-stone-800">⚠️ このレシピを削除しますか？</h4>
@@ -658,7 +664,7 @@
   </div>
 
   <!-- ==================== アプリ終了確認ダイアログ（Android戻るボタン・初期画面用） ==================== -->
-  <div id="exit-confirm-modal" class="hidden fixed inset-0 z-[65] bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="backdropCloseExitModal(event)">
+  <div id="exit-confirm-modal" style="z-index: 70;" class="hidden fixed inset-0 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4" onclick="backdropCloseExitModal(event)">
     <div class="modal-sheet bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl space-y-4">
       <div class="flex items-start gap-3">
         <span class="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center text-xl shrink-0">🍽️</span>
@@ -675,7 +681,7 @@
   </div>
 
   <!-- ==================== トースト通知 ==================== -->
-  <div id="toast-container" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[70] pointer-events-none"></div>
+  <div id="toast-container" style="z-index: 80;" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 pointer-events-none"></div>
 
   <script>
     const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyY3xqAnhJdvk9gd8Tf1ZU36cp_764ChF9tW7ZGlg8jK5a6y8-9Ssi4EcfB5UfA_dfBCQ/exec';
@@ -2273,6 +2279,9 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       const hero = document.getElementById('detail-hero');
       const photoInfo = resolveRecipePhotoInfo(r);
 
+      const photoDelBtn = document.getElementById('detail-photo-delete-btn');
+      if (photoDelBtn) photoDelBtn.classList.toggle('hidden', !photoInfo.hasPhoto);
+
       if (photoInfo.hasPhoto) {
         hero.className = `relative w-full h-52 sm:h-60 bg-gradient-to-br ${grad} flex items-center justify-center overflow-hidden`;
         if (photoInfo.immediateSrc) {
@@ -2585,9 +2594,47 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       event.target.value = '';
     }
 
-    function openEditFromDetail() {
+    async function removeDetailPhoto() {
       const r = state.recipes.find(item => item.id === state.detailRecipeId);
-      if (r) openSaveModal(r, false);
+      if (!r) return;
+      const btn = document.getElementById('detail-photo-delete-btn');
+      if (btn) { btn.disabled = true; btn.textContent = '削除中...'; }
+      try {
+        const oldFileId = r.photoFileId || '';
+        if (state.isConnected) {
+          const res = await callGasPost({ action: 'update', recipe: { id: r.id, removePhoto: true } });
+          if (res.status !== 'ok') throw new Error(res.message || '写真の削除に失敗しました');
+          if (oldFileId) {
+            photoMemoryCache.delete(oldFileId);
+            try { sessionStorage.removeItem('rb_photo_' + oldFileId); } catch (e) {}
+          }
+          upsertLocalRecipeList(res.recipe);
+          renderDetailContent(res.recipe);
+          showToast('写真を削除しました', 'success');
+        } else {
+          r.photoUrl = '';
+          r.photoFileId = '';
+          persistLocalRecipes();
+          renderDetailContent(r);
+          renderRecipeGrid();
+          showToast('写真を削除しました', 'success');
+        }
+      } catch (err) {
+        showToast(err.message || '写真の削除に失敗しました', 'error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🗑️ 写真を消す'; }
+      }
+    }
+
+    function openEditFromDetail() {
+      try {
+        const r = state.recipes.find(item => item.id === state.detailRecipeId);
+        if (!r) { showToast('編集対象のレシピが見つかりませんでした', 'error'); return; }
+        openSaveModal(r, false);
+      } catch (err) {
+        console.error('編集モーダル起動エラー:', err);
+        showToast('編集画面を開けませんでした: ' + (err.message || err), 'error');
+      }
     }
 
     async function copyCurrentRecipeAsCodeBlock() {

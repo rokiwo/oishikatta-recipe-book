@@ -675,6 +675,24 @@ function saveBase64Image_(folder, recipeId, photoDataUrl) {
   };
 }
 
+function trashAllImagesInFolder_(folder) {
+  if (!folder) return;
+  try {
+    const files = folder.getFiles();
+    while (files.hasNext()) {
+      const f = files.next();
+      if (f.isTrashed()) continue;
+      const mime = String(f.getMimeType() || '');
+      const name = String(f.getName() || '').toLowerCase();
+      if (mime.indexOf('image/') === 0 || /\.(jpe?g|png|webp|gif)$/.test(name)) {
+        try { f.setTrashed(true); } catch (e) {}
+      }
+    }
+  } catch (err) {
+    Logger.log('フォルダ内画像一括削除スキップ: ' + err.message);
+  }
+}
+
 function trashFileByIdSafe_(fileId) {
   if (!fileId) return;
   try {
@@ -831,6 +849,7 @@ function updateRecipe_(raw) {
     if (existing && existing.photoFileId) {
       trashFileByIdSafe_(existing.photoFileId);
     }
+    trashAllImagesInFolder_(recipeFolder);
     recipe.photoUrl = '';
     recipe.photoFileId = '';
   }
