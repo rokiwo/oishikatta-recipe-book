@@ -56,6 +56,15 @@ function runLegacyMigration() {
 function doGet(e) {
   const params = (e && e.parameter) ? e.parameter : {};
 
+  if (params.action === 'photo') {
+    try {
+      verifyPasscode_(params.passcode || '');
+      return jsonResponse_(getPhotoDataUrlById_(params.id || ''));
+    } catch (err) {
+      return jsonResponse_({ status: 'error', message: err.message || String(err) });
+    }
+  }
+
   if (params.action === 'list' || params.action === 'refresh' || params.action === 'sync') {
     try {
       verifyPasscode_(params.passcode || '');
@@ -103,6 +112,15 @@ function apiGetRecipes(passcode, forceRebuild) {
   try {
     verifyPasscode_(passcode || '');
     return buildListResponse_(Boolean(forceRebuild));
+  } catch (err) {
+    return { status: 'error', message: err.message || String(err) };
+  }
+}
+
+function apiGetPhoto(passcode, fileId) {
+  try {
+    verifyPasscode_(passcode || '');
+    return getPhotoDataUrlById_(fileId || '');
   } catch (err) {
     return { status: 'error', message: err.message || String(err) };
   }
@@ -409,8 +427,24 @@ function rebuildIndexCache_(rootFolder) {
       const text = jsonFile.getBlob().getDataAsString('UTF-8');
       const data = JSON.parse(text);
       if (data && data.id) {
-        if (!data.recipeFolderId) data.recipeFolderId = sub.getId();
-        if (!data.recipeFolderUrl) data.recipeFolderUrl = sub.getUrl();
+        let dirty = false;
+        if (!data.recipeFolderId) { data.recipeFolderId = sub.getId(); dirty = true; }
+        if (!data.recipeFolderUrl) { data.recipeFolderUrl = sub.getUrl(); dirty = true; }
+        // フォルダ内に未紐付けの写真ファイルが残っていれば自動復元して紐付ける
+        if (!data.photoFileId) {
+          const orphanImg = findFirstImageInFolder_(sub);
+          if (orphanImg) {
+            data.photoFileId = orphanImg.getId();
+            data.photoUrl = 'gas-photo://' + data.photoFileId;
+            dirty = true;
+          }
+        } else if (data.photoUrl && data.photoUrl.indexOf('lh3.googleusercontent.com') !== -1) {
+          data.photoUrl = 'gas-photo://' + data.photoFileId;
+          dirty = true;
+        }
+        if (dirty) {
+          try { writeRecipeJsonToFolder_(sub, data); } catch (e) {}
+        }
         entries.push({
           createdMs: sub.getDateCreated().getTime(),
           savedAt: String(data.savedAt || ''),
@@ -579,8 +613,47 @@ function createOrUpdateHumanDoc_(recipeFolder, recipe) {
 }
 
 // ============================================================
-// 画像ヘルパー
+// 画像ヘルパー（共有権限変更不要・GAS認証経由でプライベート安全配信）
 // ============================================================
+
+function findFirstImageInFolder_(folder) {
+  const files = folder.getFiles();
+  let newest = null;
+  let newestMs = -1;
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.isTrashed()) continue;
+    const mime = String(f.getMimeType() || '');
+    const name = String(f.getName() || '').toLowerCase();
+    if (mime.indexOf('image/') === 0 || /\.(jpe?g|png|webp|gif)$/.test(name)) {
+      const ms = f.getDateCreated().getTime();
+      if (ms > newestMs) {
+        newest = f;
+        newestMs = ms;
+      }
+    }
+  }
+  return newest;
+}
+
+function getPhotoDataUrlById_(rawFileId) {
+  const fileId = String(rawFileId || '').trim();
+  if (!fileId) {
+    throw new Error('画像IDが指定されていません。');
+  }
+  const file = DriveApp.getFileById(fileId);
+  if (file.isTrashed()) {
+    throw new Error('画像ファイルは削除されています。');
+  }
+  const blob = file.getBlob();
+  const mime = blob.getContentType() || 'image/jpeg';
+  const b64 = Utilities.base64Encode(blob.getBytes());
+  return {
+    status: 'ok',
+    id: fileId,
+    dataUrl: 'data:' + mime + ';base64,' + b64
+  };
+}
 
 function saveBase64Image_(folder, recipeId, photoDataUrl) {
   const match = String(photoDataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
@@ -593,12 +666,12 @@ function saveBase64Image_(folder, recipeId, photoDataUrl) {
   const filename = 'photo_' + recipeId + '_' + Date.now() + '.' + ext;
   const blob = Utilities.newBlob(bytes, mimeType, filename);
 
+  // 共有フォルダで「権限変更禁止」でもエラーにならないよう setSharing は呼ばず、GAS認証経由で安全に配信する
   const file = folder.createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   const fileId = file.getId();
   return {
     photoFileId: fileId,
-    photoUrl: 'https://lh3.googleusercontent.com/d/' + fileId + '=w1000'
+    photoUrl: 'gas-photo://' + fileId
   };
 }
 
