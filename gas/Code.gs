@@ -1,7 +1,7 @@
 /**
- * おいしかったレシピ帳 バックエンド v5.0 (Google Apps Script)
+ * おいしかったレシピ帳 バックエンド v5.9 (Google Apps Script)
  *
- * アーキテクチャ（v5.0 循環モデル）:
+ * アーキテクチャ（v5.9 循環モデル + 超軽量差分チェック対応）:
  * 1. 保存先は共有フォルダ「レシピ集」（既定ID: 1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1）へ一本化
  * 2. アプリから保存・更新すると、「レシピ集 / <レシピタイトル> /」フォルダを自動作成し、
  *    その中に以下の2ファイルをセットで作成・最新同期する:
@@ -10,7 +10,9 @@
  *      - （任意）実物写真ファイル
  * 3. 高速一覧キャッシュ（_index.json）は「レシピ集」の外（システム専用キャッシュフォルダ）へ分離し、
  *    共有フォルダ「レシピ集」の中身を「料理名フォルダのみ」の美しい状態に保つ
- * 4. 簡易パスコード（合言葉）認証（スクリプトプロパティ: APP_PASSCODE）
+ * 4. 変更バージョン（DATA_REV）による超軽量差分チェック（?action=list&since=<rev>）：
+ *    変更なし時はDriveAppを一切呼ばずに即応答し、夫婦間の自動バックグラウンド同期を実現
+ * 5. 簡易パスコード（合言葉）認証（スクリプトプロパティ: APP_PASSCODE）
  */
 
 const DEFAULT_ROOT_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1'; // 共有「レシピ集」フォルダ
@@ -18,9 +20,29 @@ const LEGACY_DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
 const SYSTEM_CACHE_FOLDER_NAME = 'おいしかったレシピ帳_システムキャッシュ';
 const SYSTEM_CACHE_FOLDER_ID_PROP = 'SYSTEM_CACHE_FOLDER_ID';
 const ROOT_FOLDER_ID_PROP = 'ROOT_FOLDER_ID';
+const DATA_REV_PROP = 'DATA_REV';
 const RECIPE_JSON_FILENAME = 'recipe.json';
 const INDEX_CACHE_FILENAME = '_index.json';
 const VALID_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
+
+function getDataRev_() {
+  const props = PropertiesService.getScriptProperties();
+  let rev = props.getProperty(DATA_REV_PROP);
+  if (!rev) {
+    rev = String(Date.now());
+    props.setProperty(DATA_REV_PROP, rev);
+  }
+  return String(rev);
+}
+
+function bumpDataRev_() {
+  const props = PropertiesService.getScriptProperties();
+  const prev = Number(props.getProperty(DATA_REV_PROP) || 0);
+  const next = Math.max(Date.now(), isNaN(prev) ? 0 : prev + 1);
+  const rev = String(next);
+  props.setProperty(DATA_REV_PROP, rev);
+  return rev;
+}
 
 // ============================================================
 // 初回セットアップ・管理用ヘルパー（GASエディタから手動実行）
@@ -78,6 +100,15 @@ function doGet(e) {
     try {
       verifyPasscode_(params.passcode || '');
       const forceRebuild = (params.action === 'refresh' || params.action === 'sync' || params.rebuild === '1');
+      const sinceRev = (!forceRebuild && params.since) ? String(params.since).trim() : '';
+      if (sinceRev && sinceRev === getDataRev_()) {
+        return jsonResponse_({
+          status: 'ok',
+          version: '5.9',
+          unchanged: true,
+          rev: sinceRev
+        });
+      }
       const payload = buildListResponse_(forceRebuild);
       return jsonResponse_(payload);
     } catch (err) {
@@ -94,8 +125,8 @@ function doGet(e) {
   } catch (err) {
     return jsonResponse_({
       status: 'ok',
-      version: '5.0',
-      message: 'おいしかったレシピ帳 GAS API (v5.0) は正常に稼働しています。'
+      version: '5.9',
+      message: 'おいしかったレシピ帳 GAS API (v5.9) は正常に稼働しています。'
     });
   }
 }
@@ -117,10 +148,15 @@ function doPost(e) {
 // HtmlService (google.script.run) 向けサーバー関数
 // ============================================================
 
-function apiGetRecipes(passcode, forceRebuild) {
+function apiGetRecipes(passcode, forceRebuild, sinceRev) {
   try {
     verifyPasscode_(passcode || '');
-    return buildListResponse_(Boolean(forceRebuild));
+    const rebuild = Boolean(forceRebuild);
+    const since = (!rebuild && sinceRev) ? String(sinceRev).trim() : '';
+    if (since && since === getDataRev_()) {
+      return { status: 'ok', version: '5.9', unchanged: true, rev: since };
+    }
+    return buildListResponse_(rebuild);
   } catch (err) {
     return { status: 'error', message: err.message || String(err) };
   }
@@ -161,6 +197,10 @@ function handleAction_(body) {
   const action = body.action;
 
   if (action === 'list') {
+    const since = body.since ? String(body.since).trim() : '';
+    if (since && since === getDataRev_()) {
+      return { status: 'ok', version: '5.9', unchanged: true, rev: since };
+    }
     return buildListResponse_(false);
   }
   if (action === 'refresh' || action === 'sync') {
@@ -247,6 +287,7 @@ function saveRootFolderConfig_(rawUrlOrId) {
   }
 
   props.setProperty(ROOT_FOLDER_ID_PROP, folderId);
+  bumpDataRev_();
   return buildListResponse_(true);
 }
 
@@ -403,7 +444,8 @@ function buildListResponse_(forceRebuild) {
   const recipes = loadAllRecipes_(rootFolder, forceRebuild || migratedCount > 0);
   return {
     status: 'ok',
-    version: '5.3',
+    version: '5.9',
+    rev: getDataRev_(),
     folderId: rootFolder.getId(),
     folderName: rootFolder.getName(),
     folderUrl: rootFolder.getUrl(),
@@ -481,6 +523,7 @@ function rebuildIndexCache_(rootFolder) {
 
   const recipes = entries.map(function (e) { return e.recipe; });
   saveIndexCache_(rootFolder, recipes);
+  bumpDataRev_();
   return recipes;
 }
 
@@ -827,11 +870,13 @@ function saveRecipe_(raw) {
   // 4. アプリ管理用の recipe.json を同じフォルダへ保存
   writeRecipeJsonToFolder_(recipeFolder, recipe);
 
-  // 5. 高速一覧インデックスを更新
+  // 5. 高速一覧インデックスを更新＆変更リビジョン更新
   upsertIndexCacheItem_(rootFolder, recipe);
+  const rev = bumpDataRev_();
 
   return {
     status: 'ok',
+    rev: rev,
     recipe: recipe,
     folderUrl: rootFolder.getUrl(),
     docWarning: docWarning
@@ -907,9 +952,11 @@ function updateRecipe_(raw) {
 
   writeRecipeJsonToFolder_(recipeFolder, recipe);
   upsertIndexCacheItem_(rootFolder, recipe);
+  const rev = bumpDataRev_();
 
   return {
     status: 'ok',
+    rev: rev,
     recipe: recipe,
     folderUrl: rootFolder.getUrl(),
     docWarning: docWarning
@@ -929,8 +976,9 @@ function deleteRecipe_(id) {
     recipeFolder.setTrashed(true);
   }
   removeIndexCacheItem_(rootFolder, id);
+  const rev = bumpDataRev_();
 
-  return { status: 'ok', deletedId: id };
+  return { status: 'ok', rev: rev, deletedId: id };
 }
 
 // ============================================================

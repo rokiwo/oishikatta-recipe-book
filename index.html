@@ -120,6 +120,14 @@
       <!-- ===== 画面1：レシピ一覧 ===== -->
       <section id="view-list" class="space-y-4">
 
+        <!-- 引っ張って更新インジケーター（一覧画面専用） -->
+        <div id="ptr-indicator" aria-live="polite" class="overflow-hidden flex items-center justify-center transition-[height,opacity] duration-200 -mt-2" style="height: 0px; opacity: 0;">
+          <div id="ptr-pill" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm text-xs font-bold text-stone-600">
+            <svg id="ptr-icon" class="w-3.5 h-3.5 text-emerald-600 transition-transform duration-150" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/></svg>
+            <span id="ptr-label">下に引っ張って更新</span>
+          </div>
+        </div>
+
         <!-- 未連携バナー -->
         <div id="demo-banner" class="hidden bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
           <div class="text-xs leading-relaxed min-w-0">
@@ -587,7 +595,7 @@
           <button type="button" onclick="openManual()" class="text-xs font-bold text-orange-600 hover:text-orange-700">📖 使い方マニュアルを開く</button>
           <button type="button" onclick="resetDemoData()" class="text-xs font-bold text-stone-500 hover:text-orange-600">初期サンプル3件に戻す</button>
         </div>
-        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.8（コンパクトカードUI・写真IndexedDB永久キャッシュ＆爆速表示）</p>
+        <p class="text-[10px] text-stone-400 text-right">アプリバージョン: v5.9（夫婦間の裏側サイレント自動同期＆引っ張って更新対応）</p>
       </div>
     </div>
   </div>
@@ -693,8 +701,12 @@
       LOCAL_RECIPES: 'recipebook_local_recipes_v2',
       DRIVE_CACHE: 'recipebook_drive_cache_v5',
       FOLDER_URL: 'recipebook_folder_url_v5',
-      FOLDER_NAME: 'recipebook_folder_name_v5'
+      FOLDER_NAME: 'recipebook_folder_name_v5',
+      DATA_REV: 'recipebook_data_rev_v5'
     };
+
+    const AUTO_SYNC_COOLDOWN_MS = 25000;
+    const PTR_THRESHOLD_PX = 54;
 
     const CATEGORIES = ['すべて', 'お気に入り', '主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
 
@@ -875,6 +887,9 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       selectedCategory: 'すべて',
       selectedAuthor: '全員',
       isSyncing: false,
+      isBackgroundSyncing: false,
+      lastBgSyncAt: 0,
+      dataRev: '',
       editingRecipeId: null,
       saveRating: 5,
       savePhotoDataUrl: '',
@@ -896,6 +911,8 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
 
     function initApp() {
       initAndroidBackNavigation();
+      initAutoSyncListeners();
+      initPullToRefresh();
       const promptPrev = document.getElementById('skill-prompt-preview');
       if (promptPrev) promptPrev.textContent = SKILL_PROMPT_TEXT;
 
@@ -903,10 +920,11 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       state.passcode = safeStorageGet(STORAGE_KEYS.PASSCODE) || '';
       state.folderUrl = safeStorageGet(STORAGE_KEYS.FOLDER_URL) || DEFAULT_ROOT_FOLDER_URL;
       state.folderName = safeStorageGet(STORAGE_KEYS.FOLDER_NAME) || 'レシピ集';
+      state.dataRev = safeStorageGet(STORAGE_KEYS.DATA_REV) || '';
       updateGuideDriveLink();
 
       if (canConnectDrive()) {
-        // 連携済みの場合：起動時はスマホ内キャッシュから0秒で即表示（毎回のロードをなくす）
+        // 連携済みの場合：起動時はスマホ内キャッシュから0秒で即表示し、裏側だけで超軽量差分チェックを実行
         state.isConnected = true;
         const cachedDrive = safeStorageGet(STORAGE_KEYS.DRIVE_CACHE);
         if (cachedDrive) {
@@ -918,6 +936,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
           }
           updateConnectionUI();
           renderAll();
+          setTimeout(() => { silentBackgroundSync('startup'); }, 120);
         } else {
           // キャッシュが無い初回だけ高速取得（_index.json 1ファイル読込）
           state.recipes = [];
@@ -1210,18 +1229,26 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       });
     }
 
-    async function callGasList(forceRebuild) {
+    function updateLocalDataRev(rev) {
+      if (!rev) return;
+      state.dataRev = String(rev);
+      safeStorageSet(STORAGE_KEYS.DATA_REV, state.dataRev);
+    }
+
+    async function callGasList(forceRebuild, sinceRev) {
+      const since = (!forceRebuild && sinceRev) ? String(sinceRev).trim() : '';
       if (state.isGasHosted) {
         return new Promise((resolve, reject) => {
           google.script.run
             .withSuccessHandler(resolve)
             .withFailureHandler(err => reject(new Error(err.message || String(err))))
-            .apiGetRecipes(state.passcode, Boolean(forceRebuild));
+            .apiGetRecipes(state.passcode, Boolean(forceRebuild), since);
         });
       }
       const sep = state.gasUrl.includes('?') ? '&' : '?';
       const action = forceRebuild ? 'refresh' : 'list';
-      const url = `${state.gasUrl}${sep}action=${action}&passcode=${encodeURIComponent(state.passcode)}&_t=${Date.now()}`;
+      const sinceParam = since ? `&since=${encodeURIComponent(since)}` : '';
+      const url = `${state.gasUrl}${sep}action=${action}${sinceParam}&passcode=${encodeURIComponent(state.passcode)}&_t=${Date.now()}`;
       const res = await fetch(url, { method: 'GET', redirect: 'follow' });
       if (!res.ok) throw new Error(`HTTPエラー (${res.status})`);
       return await res.json();
@@ -1268,6 +1295,8 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
         state.folderUrl = data.folderUrl || DEFAULT_ROOT_FOLDER_URL;
         state.folderName = data.folderName || 'レシピ集';
+        state.lastBgSyncAt = Date.now();
+        updateLocalDataRev(data.rev);
         safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
         safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
         safeStorageSet(STORAGE_KEYS.FOLDER_NAME, state.folderName);
@@ -1289,6 +1318,223 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         state.isSyncing = false;
         setSyncSpinning(false);
       }
+    }
+
+    function isUserEditingNow() {
+      if (state.memoTimer) return true;
+      const busyModals = ['save-modal', 'paste-modal', 'confirm-modal', 'settings-modal'];
+      for (const id of busyModals) {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains('hidden')) return true;
+      }
+      return false;
+    }
+
+    async function silentBackgroundSync(trigger) {
+      if (!canConnectDrive() || !state.isConnected) return { skipped: 'disconnected' };
+      if (state.isSyncing || state.isBackgroundSyncing) return { skipped: 'busy' };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return { skipped: 'offline' };
+      if (isUserEditingNow()) return { skipped: 'editing' };
+
+      const now = Date.now();
+      if (trigger !== 'startup' && (now - state.lastBgSyncAt) < AUTO_SYNC_COOLDOWN_MS) {
+        return { skipped: 'cooldown' };
+      }
+
+      state.isBackgroundSyncing = true;
+      state.lastBgSyncAt = now;
+      try {
+        const data = await callGasList(false, state.dataRev);
+        if (!data || data.status !== 'ok') return { skipped: 'error' };
+        if (data.unchanged) {
+          updateLocalDataRev(data.rev);
+          return { status: 'unchanged', rev: data.rev };
+        }
+        // 通信中に編集画面が開かれた場合は邪魔せず次回復帰時に持ち越す
+        if (isUserEditingNow()) {
+          return { skipped: 'editing_after_fetch' };
+        }
+
+        const prevRecipes = Array.isArray(state.recipes) ? state.recipes : [];
+        const nextRecipes = Array.isArray(data.recipes) ? data.recipes : [];
+        const prevIds = new Set(prevRecipes.map(r => r && r.id).filter(Boolean));
+        const nextIds = new Set(nextRecipes.map(r => r && r.id).filter(Boolean));
+        const added = nextRecipes.filter(r => r && r.id && !prevIds.has(r.id));
+        const removedCount = prevRecipes.filter(r => r && r.id && !nextIds.has(r.id)).length;
+        const hasRealDiff = JSON.stringify(prevRecipes) !== JSON.stringify(nextRecipes);
+
+        state.recipes = nextRecipes;
+        if (data.folderUrl) state.folderUrl = data.folderUrl;
+        if (data.folderName) state.folderName = data.folderName;
+        updateLocalDataRev(data.rev);
+        safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
+        safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
+        safeStorageSet(STORAGE_KEYS.FOLDER_NAME, state.folderName);
+
+        if (hasRealDiff) {
+          updateGuideDriveLink();
+          renderAll();
+
+          // 詳細画面を開いている最中なら、メモ入力中でない限り最新表示へ更新
+          const detailModal = document.getElementById('detail-modal');
+          if (detailModal && !detailModal.classList.contains('hidden') && state.detailRecipeId) {
+            const memoEl = document.getElementById('detail-memo');
+            const isTypingMemo = (typeof document !== 'undefined' && document.activeElement === memoEl);
+            if (!isTypingMemo) {
+              const updatedDetail = state.recipes.find(r => r.id === state.detailRecipeId);
+              if (updatedDetail) renderDetailContent(updatedDetail);
+            }
+          }
+
+          if (added.length === 1) {
+            showToast(`✨「${added[0].title}」を自動反映しました`, 'success');
+          } else if (added.length > 1) {
+            showToast(`✨「${added[0].title}」ほか${added.length}件の新着を自動反映しました`, 'success');
+          } else if (removedCount > 0) {
+            showToast('✨ 最新のレシピ一覧を自動反映しました', 'info');
+          } else {
+            showToast('✨ レシピの更新を自動反映しました', 'info');
+          }
+          return { status: 'updated', addedCount: added.length, removedCount };
+        }
+        return { status: 'synced_no_diff', rev: data.rev };
+      } catch (err) {
+        console.warn('裏側自動同期スキップ:', err);
+        return { skipped: 'network_error' };
+      } finally {
+        state.isBackgroundSyncing = false;
+      }
+    }
+
+    function initAutoSyncListeners() {
+      if (typeof document === 'undefined' || !document.addEventListener) return;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          silentBackgroundSync('resume');
+        }
+      });
+      if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('focus', () => {
+          if (document.visibilityState !== 'hidden') silentBackgroundSync('resume');
+        });
+        window.addEventListener('pageshow', (e) => {
+          if (e && e.persisted) silentBackgroundSync('resume');
+        });
+        window.addEventListener('online', () => {
+          silentBackgroundSync('online');
+        });
+      }
+    }
+
+    function setPtrVisual(heightPx, mode) {
+      const ind = document.getElementById('ptr-indicator');
+      const pill = document.getElementById('ptr-pill');
+      const icon = document.getElementById('ptr-icon');
+      const label = document.getElementById('ptr-label');
+      if (!ind || !pill || !icon || !label) return;
+
+      ind.style.height = `${Math.max(0, Math.round(heightPx))}px`;
+      ind.style.opacity = heightPx > 4 ? String(Math.min(1, heightPx / 38)) : '0';
+
+      if (mode === 'loading') {
+        pill.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 shadow-sm text-xs font-bold text-emerald-700';
+        icon.style.transform = '';
+        icon.classList.add('spinning');
+        icon.innerHTML = '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>';
+        label.textContent = '最新レシピを確認中...';
+      } else if (mode === 'ready') {
+        pill.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-300 shadow-sm text-xs font-bold text-emerald-700';
+        icon.classList.remove('spinning');
+        icon.innerHTML = '<path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/>';
+        icon.style.transform = 'rotate(180deg)';
+        label.textContent = '指を離して最新を取得';
+      } else {
+        pill.className = 'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-stone-200 shadow-sm text-xs font-bold text-stone-600';
+        icon.classList.remove('spinning');
+        icon.innerHTML = '<path d="M12 5v14"/><polyline points="19 12 12 19 5 12"/>';
+        icon.style.transform = 'rotate(0deg)';
+        label.textContent = '下に引っ張って更新';
+      }
+    }
+
+    function initPullToRefresh() {
+      if (typeof document === 'undefined' || !document.addEventListener) return;
+      let tracking = false;
+      let pulling = false;
+      let reachedThreshold = false;
+      let startX = 0;
+      let startY = 0;
+
+      const getScrollTop = () => (typeof window !== 'undefined' ? (window.scrollY || window.pageYOffset || 0) : 0) || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+      const isInteractiveFormEl = (target) => {
+        if (!target || !target.tagName) return false;
+        const tag = String(target.tagName).toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      };
+
+      document.addEventListener('touchstart', (e) => {
+        tracking = false;
+        pulling = false;
+        reachedThreshold = false;
+        if (!e.touches || e.touches.length !== 1) return;
+        if (state.activeTab !== 'list') return;
+        if (state.openModalStack.length > 0 || state.exitDialogOpen) return;
+        if (!canConnectDrive() || state.isSyncing) return;
+        if (getScrollTop() > 2) return;
+        if (isInteractiveFormEl(e.target)) return;
+
+        tracking = true;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      }, { passive: true });
+
+      document.addEventListener('touchmove', (e) => {
+        if (!tracking || !e.touches || e.touches.length !== 1) return;
+        const dy = e.touches[0].clientY - startY;
+        const dx = Math.abs(e.touches[0].clientX - startX);
+
+        if (!pulling) {
+          if (dy <= 8 || dx > dy || getScrollTop() > 2) {
+            if (dy < -4 || dx > dy + 6) tracking = false;
+            return;
+          }
+          pulling = true;
+          const ind = document.getElementById('ptr-indicator');
+          if (ind) ind.style.transition = 'none';
+        }
+
+        if (pulling) {
+          if (e.cancelable) e.preventDefault();
+          const dist = Math.min(82, Math.max(0, Math.round((dy - 8) * 0.48)));
+          reachedThreshold = dist >= PTR_THRESHOLD_PX;
+          setPtrVisual(dist, reachedThreshold ? 'ready' : 'idle');
+        }
+      }, { passive: false });
+
+      const finishPull = async () => {
+        if (!tracking && !pulling) return;
+        const shouldRefresh = pulling && reachedThreshold;
+        tracking = false;
+        pulling = false;
+        reachedThreshold = false;
+
+        const ind = document.getElementById('ptr-indicator');
+        if (ind) ind.style.transition = '';
+
+        if (shouldRefresh) {
+          setPtrVisual(48, 'loading');
+          try {
+            await syncFromDrive(false, false);
+          } finally {
+            setTimeout(() => setPtrVisual(0, 'idle'), 180);
+          }
+        } else {
+          setPtrVisual(0, 'idle');
+        }
+      };
+
+      document.addEventListener('touchend', finishPull, { passive: true });
+      document.addEventListener('touchcancel', finishPull, { passive: true });
     }
 
     function setSyncSpinning(spinning) {
@@ -2355,6 +2601,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
           const uploadedDataUrl = state.savePhotoDataUrl || '';
           const res = await callGasPost({ action: existing ? 'update' : 'save', recipe: payloadRecipe });
           if (res.status !== 'ok') throw new Error(res.message || '保存に失敗しました');
+          updateLocalDataRev(res.rev);
           if (uploadedDataUrl && res.recipe && res.recipe.photoFileId) {
             setCachedPhotoDataUrl(res.recipe.photoFileId, uploadedDataUrl);
           } else if (payloadRecipe.removePhoto && existing && existing.photoFileId) {
@@ -2657,7 +2904,10 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       if (state.detailRecipeId === id) renderDetailContent(r);
       if (state.isConnected) {
         persistLocalRecipes();
-        try { await callGasPost({ action: 'update', recipe: { id: r.id, isFavorite: r.isFavorite } }); }
+        try {
+          const res = await callGasPost({ action: 'update', recipe: { id: r.id, isFavorite: r.isFavorite } });
+          if (res && res.rev) updateLocalDataRev(res.rev);
+        }
         catch (err) { showToast('お気に入り更新の同期に失敗しました', 'error'); }
       } else {
         persistLocalRecipes();
@@ -2674,7 +2924,11 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       renderRecipeGrid();
       if (state.isConnected) {
         persistLocalRecipes();
-        try { await callGasPost({ action: 'update', recipe: { id: r.id, rating } }); showToast(`評価を ★${rating} に更新しました`, 'success'); }
+        try {
+          const res = await callGasPost({ action: 'update', recipe: { id: r.id, rating } });
+          if (res && res.rev) updateLocalDataRev(res.rev);
+          showToast(`評価を ★${rating} に更新しました`, 'success');
+        }
         catch (err) { showToast('評価の保存に失敗しました', 'error'); }
       } else {
         persistLocalRecipes();
@@ -2688,10 +2942,12 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       document.getElementById('detail-memo-status').textContent = '保存中...';
       clearTimeout(state.memoTimer);
       state.memoTimer = setTimeout(async () => {
+        state.memoTimer = null;
         if (state.isConnected) {
           persistLocalRecipes();
           try {
-            await callGasPost({ action: 'update', recipe: { id: r.id, memo: val } });
+            const res = await callGasPost({ action: 'update', recipe: { id: r.id, memo: val } });
+            if (res && res.rev) updateLocalDataRev(res.rev);
             document.getElementById('detail-memo-status').textContent = 'レシピ集＆Doc保存済 ✓';
             renderRecipeGrid();
           } catch (err) { document.getElementById('detail-memo-status').textContent = '保存失敗'; }
@@ -2718,6 +2974,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         if (state.isConnected) {
           const res = await callGasPost({ action: 'update', recipe: { id: r.id, photoDataUrl: dataUrl, photoThumb: thumbUrl } });
           if (res.status !== 'ok') throw new Error(res.message || '写真の保存に失敗しました');
+          updateLocalDataRev(res.rev);
           if (res.recipe && res.recipe.photoFileId) {
             setCachedPhotoDataUrl(res.recipe.photoFileId, dataUrl);
           }
@@ -2748,6 +3005,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         if (state.isConnected) {
           const res = await callGasPost({ action: 'update', recipe: { id: r.id, removePhoto: true } });
           if (res.status !== 'ok') throw new Error(res.message || '写真の削除に失敗しました');
+          updateLocalDataRev(res.rev);
           if (oldFileId) {
             deleteCachedPhotoDataUrl(oldFileId);
           }
@@ -2833,6 +3091,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         if (state.isConnected) {
           const res = await callGasPost({ action: 'delete', id });
           if (res.status !== 'ok') throw new Error(res.message || '削除に失敗しました');
+          updateLocalDataRev(res.rev);
         }
         state.recipes = state.recipes.filter(r => r.id !== id);
         persistLocalRecipes();
@@ -2883,6 +3142,7 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
         state.recipes = Array.isArray(data.recipes) ? data.recipes : [];
         state.folderUrl = data.folderUrl || rootFolderUrl;
         state.folderName = data.folderName || 'レシピ集';
+        updateLocalDataRev(data.rev);
         safeStorageSet(STORAGE_KEYS.DRIVE_CACHE, JSON.stringify(state.recipes));
         safeStorageSet(STORAGE_KEYS.FOLDER_URL, state.folderUrl);
         safeStorageSet(STORAGE_KEYS.FOLDER_NAME, state.folderName);
@@ -2949,10 +3209,12 @@ Googleドライブ内の共有フォルダ「レシピ集」に蓄積された�
       state.folderUrl = DEFAULT_ROOT_FOLDER_URL;
       state.folderName = 'レシピ集';
       state.gasUrl = DEFAULT_GAS_URL;
+      state.dataRev = '';
       safeStorageRemove(STORAGE_KEYS.PASSCODE);
       safeStorageRemove(STORAGE_KEYS.DRIVE_CACHE);
       safeStorageRemove(STORAGE_KEYS.FOLDER_URL);
       safeStorageRemove(STORAGE_KEYS.FOLDER_NAME);
+      safeStorageRemove(STORAGE_KEYS.DATA_REV);
 
       const savedLocal = safeStorageGet(STORAGE_KEYS.LOCAL_RECIPES);
       state.recipes = savedLocal ? JSON.parse(savedLocal) : [...INITIAL_DEMO_RECIPES];
