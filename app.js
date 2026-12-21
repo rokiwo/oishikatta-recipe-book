@@ -2049,7 +2049,43 @@
       tag.textContent = '定番';
       li.appendChild(tag);
     }
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'task-del-btn';
+    delBtn.textContent = '✕';
+    delBtn.title = 'リストから削除（冷蔵庫には入れない）';
+    delBtn.setAttribute('aria-label', `${task.title}を削除`);
+    delBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      deleteShoppingTask(task.id);
+    });
+    li.appendChild(delBtn);
     return li;
+  }
+
+  async function deleteShoppingTask(taskId) {
+    const idx = state.tasks.findIndex(t => t.id === taskId);
+    if (idx < 0) return;
+    const removed = state.tasks[idx];
+    pendingCompleteTasks.delete(taskId);
+    state.tasks.splice(idx, 1);
+    saveCache();
+    renderAll();
+
+    showToast(`「${removed.title}」を削除しました`, () => {
+      quickAddMissingToShopping(removed.title);
+    });
+
+    if (!isLiveMode() || String(taskId).startsWith('tmp-')) return;
+    try {
+      await apiPost('deleteTask', { taskId });
+    } catch (err) {
+      state.tasks.splice(idx, 0, removed);
+      saveCache();
+      renderAll();
+      showToast('削除に失敗しました: ' + err.message);
+    }
   }
 
   // ============================================================

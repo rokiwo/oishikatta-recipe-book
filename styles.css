@@ -662,6 +662,28 @@ button, label, a {
   font-size: 0.84rem;
 }
 
+.task-del-btn {
+  border: none;
+  background: transparent;
+  color: #a8a29e;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin-left: 2px;
+}
+
+.task-del-btn:hover,
+.task-del-btn:active {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
 .grid-card-body {
   padding: 8px 10px 10px;
   display: flex;
