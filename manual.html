@@ -3,800 +3,198 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#EA580C" />
-  <title>おいしかったレシピ帳 取扱説明書（冊子）</title>
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=23" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=23" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <meta name="theme-color" content="#F97316" />
+  <title>取扱説明書｜おいしかったレシピ帳 × 冷蔵庫</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #ece7df;
-      --paper: #ffffff;
-      --ink: #292524;
+      --bg: #faf8f5;
+      --surface: #ffffff;
+      --border: #e7e2da;
+      --text: #1c1917;
       --muted: #78716c;
-      --orange: #ea580c;
-      --orange-soft: #fff7ed;
-      --amber: #d97706;
-      --green: #059669;
-      --green-soft: #ecfdf5;
-      --border: #e7e5e4;
-      --navy: #3b2414;
+      --primary: #f97316;
+      --primary-soft: #fff7ed;
+      --success: #059669;
+      --success-soft: #ecfdf5;
     }
     * { box-sizing: border-box; }
-    html, body {
+    body {
       margin: 0;
-      padding: 0;
-      font-family: "Noto Sans JP", system-ui, -apple-system, sans-serif;
       background: var(--bg);
-      color: var(--ink);
-      line-height: 1.75;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    /* 冊子ツールバー */
-    .book-toolbar {
-      position: sticky;
-      top: 0;
-      z-index: 40;
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      border-bottom: 1px solid var(--border);
-      padding: 8px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .toolbar-left {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .toolbar-right {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .tbtn {
-      border: 1px solid var(--border);
-      background: #fff;
-      color: var(--ink);
-      border-radius: 10px;
-      padding: 6px 11px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.15s;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      text-decoration: none;
-    }
-    .tbtn:hover { background: #f5f5f4; }
-    .tbtn.active {
-      background: var(--orange);
-      color: #fff;
-      border-color: var(--orange);
-    }
-    .tbtn:disabled {
-      opacity: 0.4;
-      cursor: not-allowed;
-    }
-    .page-indicator {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--navy);
-      background: var(--orange-soft);
-      border: 1px solid #fed7aa;
-      padding: 4px 10px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-
-    /* ページタブバー（目次クイック移動） */
-    .toc-strip {
-      background: #faf8f5;
-      border-bottom: 1px solid var(--border);
-      padding: 8px 12px;
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .toc-strip::-webkit-scrollbar { display: none; }
-    .toc-chip {
-      flex-shrink: 0;
-      border: 1px solid var(--border);
-      background: #fff;
-      color: #57534e;
-      border-radius: 999px;
-      padding: 4px 11px;
-      font-size: 11.5px;
-      font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.15s;
-    }
-    .toc-chip.current {
-      background: var(--navy);
-      color: #fff;
-      border-color: var(--navy);
-    }
-
-    /* 冊子本体エリア */
-    .book-stage {
-      max-width: 820px;
-      margin: 18px auto 40px;
-      padding: 0 12px;
-    }
-
-    /* 冊子1ページ（紙の質感＋背表紙ライン） */
-    .book-page {
-      background: var(--paper);
-      border: 1px solid #d6d3d1;
-      border-left: 7px solid var(--orange);
-      border-radius: 6px 16px 16px 6px;
-      box-shadow: 0 10px 28px rgba(41, 37, 36, 0.12), 0 2px 6px rgba(41, 37, 36, 0.06);
-      padding: 26px 22px 22px;
-      margin-bottom: 22px;
-      position: relative;
-      display: none;
-      animation: pageFlip 0.2s ease-out;
-    }
-    .book-page.active-page { display: block; }
-    body.all-pages-mode .book-page { display: block; }
-    @keyframes pageFlip {
-      from { opacity: 0; transform: translateX(10px); }
-      to { opacity: 1; transform: translateX(0); }
-    }
-
-    /* 表紙ページ特別デザイン */
-    .book-page.cover-page {
-      border-left: 10px solid #9a3412;
-      background: linear-gradient(155deg, #fff7ed 0%, #ffffff 48%, #fef3c7 100%);
-      padding: 32px 24px 26px;
-    }
-    .cover-badge {
-      display: inline-block;
-      background: var(--orange);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 800;
-      padding: 4px 12px;
-      border-radius: 999px;
-      letter-spacing: 0.04em;
-    }
-    .cover-title {
-      font-size: 26px;
-      font-weight: 800;
-      color: var(--navy);
-      margin: 14px 0 6px;
-      line-height: 1.3;
-    }
-    .cover-sub {
-      font-size: 13.5px;
-      color: #57534e;
-      margin: 0 0 20px;
-    }
-
-    /* やりたいことから探すカード（ZigZag風） */
-    .goal-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-      gap: 10px;
-      margin-top: 12px;
-    }
-    .goal-card {
-      text-align: left;
-      background: #fff;
-      border: 1.5px solid #fed7aa;
-      border-radius: 14px;
-      padding: 12px 14px;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.15s;
-    }
-    .goal-card:hover {
-      border-color: var(--orange);
-      background: var(--orange-soft);
-      transform: translateY(-1px);
-    }
-    .goal-card .ico { font-size: 22px; margin-bottom: 4px; }
-    .goal-card .ttl { font-size: 13.5px; font-weight: 800; color: var(--navy); }
-    .goal-card .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.45; }
-
-    /* 各ページヘッダー・フッター */
-    .page-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 2px solid #ffedd5;
-      padding-bottom: 10px;
-      margin-bottom: 16px;
-      gap: 8px;
-    }
-    .page-chapter {
-      font-size: 11px;
-      font-weight: 800;
-      color: var(--orange);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-    .page-title {
-      margin: 2px 0 0;
-      font-size: 19px;
-      font-weight: 800;
-      color: var(--navy);
-      line-height: 1.35;
-    }
-    .page-num-badge {
-      font-size: 11px;
-      font-weight: 800;
-      color: #78716c;
-      background: #f5f5f4;
-      padding: 3px 9px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-
-    .page-foot {
-      margin-top: 22px;
-      padding-top: 12px;
-      border-top: 1px dashed #d6d3d1;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .foot-meta {
-      font-size: 11px;
-      color: #a8a29e;
-      font-weight: 600;
-    }
-
-    /* コンテンツパーツ */
-    .steps-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-      margin: 12px 0;
-    }
-    .step-card {
-      background: #fafaf9;
-      border: 1px solid var(--border);
-      border-top: 4px solid var(--orange);
-      border-radius: 12px;
-      padding: 13px 14px;
-    }
-    .step-card.green { border-top-color: var(--green); }
-    .step-card.amber { border-top-color: var(--amber); }
-    .step-tag {
-      display: inline-block;
-      background: var(--orange);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 800;
-      padding: 2px 9px;
-      border-radius: 999px;
-      margin-bottom: 6px;
-    }
-    .step-card.green .step-tag { background: var(--green); }
-    .step-card.amber .step-tag { background: var(--amber); }
-    .step-card h4 { margin: 0 0 4px; font-size: 14px; color: var(--navy); }
-    .step-card p { margin: 0; font-size: 12.5px; color: #57534e; line-height: 1.6; }
-
-    .callout {
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 12.5px;
-      margin: 12px 0;
+      color: var(--text);
+      font-family: "Noto Sans JP", -apple-system, BlinkMacSystemFont, sans-serif;
       line-height: 1.65;
     }
-    .callout.tip { background: var(--green-soft); border: 1px solid #a7f3d0; color: #065f46; }
-    .callout.warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
-    .callout.info { background: var(--orange-soft); border: 1px solid #fed7aa; color: #7c2d12; }
-
-    .box-list {
-      margin: 8px 0;
-      padding-left: 18px;
-      font-size: 13px;
-      color: #44403c;
+    .wrap {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 16px 16px 48px;
     }
-    .box-list li { margin-bottom: 6px; }
-
-    code {
-      background: #f5f5f4;
-      border: 1px solid #e7e5e4;
-      padding: 1px 6px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      color: #9a3412;
+    .hero {
+      background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+      border: 1px solid #fed7aa;
+      border-radius: 20px;
+      padding: 20px;
+      margin-bottom: 18px;
     }
-
-    .copy-btn {
-      background: var(--navy);
-      color: #fff;
-      border: none;
-      border-radius: 12px;
-      padding: 10px 16px;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-      font-family: inherit;
+    .hero h1 {
+      margin: 0 0 6px;
+      font-size: 1.3rem;
+      font-weight: 800;
+    }
+    .hero p {
+      margin: 0;
+      font-size: 0.88rem;
+      color: #7c2d12;
+    }
+    .back-link {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      margin-top: 6px;
-    }
-    .copy-btn:hover { opacity: 0.92; }
-
-    .faq-item {
-      background: #fafaf9;
+      margin-bottom: 12px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px 14px;
-      margin-bottom: 10px;
-    }
-    .faq-q { font-size: 13.5px; font-weight: 800; color: var(--navy); margin: 0 0 6px; }
-    .faq-a { font-size: 12.5px; color: #57534e; margin: 0; line-height: 1.65; }
-
-    /* トースト */
-    #toast {
-      position: fixed;
-      bottom: 18px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #065f46;
-      color: #fff;
-      padding: 9px 16px;
-      border-radius: 12px;
-      font-size: 12px;
+      color: var(--text);
+      font-size: 0.84rem;
       font-weight: 700;
-      box-shadow: 0 8px 20px rgba(0,0,0,0.2);
-      display: none;
-      z-index: 90;
+      text-decoration: none;
     }
-
-    /* 印刷・PDF保存最適化 */
-    @media print {
-      body { background: #fff; }
-      .book-toolbar, .toc-strip, .page-foot .nav-btns, .copy-btn { display: none !important; }
-      .book-stage { max-width: 100%; margin: 0; padding: 0; }
-      .book-page {
-        display: block !important;
-        box-shadow: none;
-        border: 1px solid #d6d3d1;
-        border-left: 6px solid var(--orange);
-        page-break-after: always;
-        margin-bottom: 0;
-      }
-      .book-page:last-child { page-break-after: auto; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 8px rgba(28, 25, 23, 0.04);
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 1.04rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #9a3412;
+    }
+    .card h3 {
+      margin: 12px 0 6px;
+      font-size: 0.92rem;
+      font-weight: 800;
+    }
+    .card p, .card li {
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .card ul, .card ol {
+      margin: 6px 0 0;
+      padding-left: 20px;
+    }
+    .card li { margin-bottom: 6px; }
+    .pill {
+      display: inline-block;
+      padding: 1px 8px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: var(--success-soft);
+      color: var(--success);
+      border: 1px solid #a7f3d0;
+    }
+    .pill.orange {
+      background: var(--primary-soft);
+      color: #c2410c;
+      border-color: #fdba74;
+    }
+    .flow {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .flow-step {
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.86rem;
+    }
+    .flow-step strong { color: #c2410c; }
+    .tip {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      font-size: 0.82rem;
+      color: #78350f;
     }
   </style>
 </head>
 <body>
+  <div class="wrap">
+    <a href="./index.html" class="back-link">← アプリに戻る</a>
 
-  <!-- 冊子ナビゲーションバー -->
-  <div class="book-toolbar">
-    <div class="toolbar-left">
-      <button type="button" class="tbtn" id="btn-prev" onclick="movePage(-1)">◀ 前のページ</button>
-      <span class="page-indicator" id="page-indicator">P.1 / 6</span>
-      <button type="button" class="tbtn" id="btn-next" onclick="movePage(1)">次のページ ▶</button>
-    </div>
-    <div class="toolbar-right">
-      <button type="button" class="tbtn" id="btn-mode" onclick="toggleAllPagesMode()">📚 全ページ一覧</button>
-      <button type="button" class="tbtn" onclick="window.print()">🖨️ 印刷/PDF</button>
-    </div>
-  </div>
-
-  <!-- 目次クイックジャンプ -->
-  <div class="toc-strip" id="toc-strip">
-    <button type="button" class="toc-chip current" onclick="goPage(0)">表紙・目次</button>
-    <button type="button" class="toc-chip" onclick="goPage(1)">1. 全体の仕組み</button>
-    <button type="button" class="toc-chip" onclick="goPage(2)">2. はじめの準備</button>
-    <button type="button" class="toc-chip" onclick="goPage(3)">3. 毎日の登録</button>
-    <button type="button" class="toc-chip" onclick="goPage(4)">4. 調理＆検索</button>
-    <button type="button" class="toc-chip" onclick="goPage(5)">5. 困ったとき</button>
-  </div>
-
-  <!-- 冊子ページ群 -->
-  <main class="book-stage">
-
-    <!-- ==================== P.1 表紙・目次 ==================== -->
-    <article class="book-page cover-page active-page" data-page="0">
-      <span class="cover-badge">📖 取扱説明書・かんたん冊子ガイド</span>
-      <h1 class="cover-title">おいしかったレシピ帳<br />使い方マニュアル</h1>
-      <p class="cover-sub">
-        普段のスマホの <strong>Gemini</strong> で作ったレシピ・クックパッドアレンジ・チラシ写真を、<strong>API課金ゼロ（$0）・3秒</strong> で共有フォルダ <strong>「レシピ集」</strong> へ自動保存し、貯まったレシピを Gemini が読み取って家族の好みを学習するガイドブックです（v5.0）。
+    <section class="hero">
+      <h1>📖 取扱説明書（レシピ × 冷蔵庫 × 買い物）</h1>
+      <p>
+        「おいしかったレシピ帳」と「冷蔵庫のあり／なし管理」と「ペアカレの買い物リスト（Google ToDo）」を1画面でつなぐ統合アプリの使い方ガイドです。
       </p>
+    </section>
 
-      <p style="font-size:12.5px; font-weight:800; color:#7c2d12; margin:0 0 6px;">▼ 読みたいページをタップしてください</p>
-      <div class="goal-grid">
-        <button type="button" class="goal-card" onclick="goPage(1)">
-          <div class="ico">⚡</div>
-          <div class="ttl">1. 全体の仕組み</div>
-          <div class="sub">Geminiでコピー → 1タップで3秒登録！</div>
-        </button>
-        <button type="button" class="goal-card" onclick="goPage(2)">
-          <div class="ico">⚙️</div>
-          <div class="ttl">2. はじめの準備</div>
-          <div class="sub">ホーム画面追加・専用スキル設定・ドライブ連携</div>
-        </button>
-        <button type="button" class="goal-card" onclick="goPage(3)">
-          <div class="ico">🍳</div>
-          <div class="ttl">3. 毎日の登録</div>
-          <div class="sub">食材相談・クックパッド・チラシ写真の登録</div>
-        </button>
-        <button type="button" class="goal-card" onclick="goPage(4)">
-          <div class="ico">📱</div>
-          <div class="ttl">4. 調理モード＆検索</div>
-          <div class="sub">10秒検索・タップチェック・メモ自動保存</div>
-        </button>
-        <button type="button" class="goal-card" onclick="goPage(5)">
-          <div class="ico">💡</div>
-          <div class="ttl">5. 困ったときFAQ</div>
-          <div class="sub">同期されない・合言葉変更・重さ対策</div>
-        </button>
+    <section class="card">
+      <h2>🔄 基本の1サイクル（これで自動循環！）</h2>
+      <div class="flow">
+        <div class="flow-step"><strong>① 冷蔵庫に登録</strong>：下部ナビの <strong>＋ 登録 ＞ 🧊 食材・レシート</strong> から、Geminiレシート貼付・音声・手入力で家にある食材を登録（未登録の食材も自動でマスタ作成＆カテゴリ振り分け）。</div>
+        <div class="flow-step"><strong>② 料理を選んで作る</strong>：「一覧」や「作れる」タブからレシピを開く。材料タップで準備チェック、手順タップで進行チェック。</div>
+        <div class="flow-step"><strong>③ 「🍳 作った」で使い切り更新</strong>：画面下部の「作った」から、使い切った食材にチェックして送信 → 冷蔵庫が「なし」になり、自動で買い物リストに追加！</div>
+        <div class="flow-step"><strong>④ ペアカレで買い物完了</strong>：ペアカレ（Google ToDoリスト）に品目名で自動反映。買い終わって完了チェックを入れると…</div>
+        <div class="flow-step"><strong>⑤ 冷蔵庫に自動補充</strong>：次にアプリを開いた瞬間（または緑の「↻ 更新」）に、買った食材が冷蔵庫の「あり」に自動復活します！</div>
       </div>
+    </section>
 
-      <div class="page-foot">
-        <span class="foot-meta">おいしかったレシピ帳 取扱説明書</span>
-        <span class="foot-meta">P.1 / 6</span>
-      </div>
-    </article>
-
-    <!-- ==================== P.2 全体の仕組み ==================== -->
-    <article class="book-page" data-page="1">
-      <div class="page-head">
-        <div>
-          <div class="page-chapter">CHAPTER 01</div>
-          <h2 class="page-title">全体の仕組み（たった3ステップ・無料）</h2>
-        </div>
-        <span class="page-num-badge">P.2 / 6</span>
-      </div>
-
-      <p style="font-size:13px; margin:0 0 12px;">
-        <strong>v5.0 の「好み学習・循環モデル」（完全無料・$0）</strong>では、アプリから Googleドライブ <code>レシピ集</code> へ<strong>人間＆Gemini用Googleドキュメント</strong>と<strong>アプリ用JSON</strong>の両方を料理名フォルダに自動保存します。使うほど Gemini が家族の好みを理解してくれます！
-      </p>
-
-      <div class="steps-grid">
-        <div class="step-card">
-          <span class="step-tag">STEP 1</span>
-          <h4>Geminiが「レシピ集」を参照</h4>
-          <p>過去の評価（★）・お気に入り・感想メモを参考に、食材相談やクックパッドURLのアレンジを読みやすく提案します。</p>
-        </div>
-        <div class="step-card amber">
-          <span class="step-tag">STEP 2</span>
-          <h4>「これ登録して」→ 枠をコピー</h4>
-          <p>美味しかったら<strong>「これ登録して」</strong>と一言。出てきた<strong>コードブロック右上の「コピー」</strong>を1タップ！</p>
-        </div>
-        <div class="step-card green">
-          <span class="step-tag">STEP 3</span>
-          <h4>「レシピ集/料理名/」へ自動保存</h4>
-          <p>アプリの<strong>「📋 コピーから即登録」</strong>を押すと、<code>レシピ集 / 料理名 /</code> に <strong>Googleドキュメント</strong> と <strong>recipe.json</strong> を自動作成し次回に循環！</p>
-        </div>
-      </div>
-
-      <div class="callout tip">
-        <strong>📁 「レシピ集」フォルダに自動で綺麗に整理されます</strong><br />
-        アプリで評価（★）やメモを更新すると、<code>レシピ集 / 料理名 /</code> の中にある <strong>Googleドキュメントも自動で最新化</strong> されます。夫婦2人のスマホは右上の <strong>「↻ 更新」</strong> で最新データをすぐ共有できます。
-      </div>
-
-      <div class="page-foot">
-        <span class="foot-meta">1. 全体の仕組み</span>
-        <span class="nav-btns">
-          <button type="button" class="tbtn" onclick="goPage(0)">◀ 表紙</button>
-          <button type="button" class="tbtn active" onclick="goPage(2)">次へ：はじめの準備 ▶</button>
-        </span>
-      </div>
-    </article>
-
-    <!-- ==================== P.3 はじめの準備 ==================== -->
-    <article class="book-page" data-page="2">
-      <div class="page-head">
-        <div>
-          <div class="page-chapter">CHAPTER 02</div>
-          <h2 class="page-title">はじめの準備（初回1回だけ）</h2>
-        </div>
-        <span class="page-num-badge">P.3 / 6</span>
-      </div>
-
-      <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">① スマホのホーム画面に追加（アプリ化）</h3>
-      <ul class="box-list">
-        <li><strong>iPhone（Safari）</strong>：画面下の共有ボタン（□↑）→「ホーム画面に追加」（オレンジ色のお皿アイコンで追加されます）</li>
-        <li><strong>Android（Chrome）</strong>：右上のメニュー（⋮）→「ホーム画面に追加」または「アプリをインストール」</li>
+    <section class="card">
+      <h2>📱 4つのタブの使い方</h2>
+      <ul>
+        <li><strong>📚 一覧（トップ画面）</strong>：2列の写真グリッドで全レシピを一覧表示。料理名・材料・タグ検索、カテゴリ絞り込みに対応。</li>
+        <li><strong>🍳 作れる</strong>：いま冷蔵庫「あり」の食材から <strong>「今すぐ作れる」→「あと1品で買える」</strong> を自動表示（調味料は不足カウントから除外）。上部の <span class="pill">🧊 冷蔵庫</span> から在庫一覧を開け、不足バッジを1タップで買い物リストに追加できます。</li>
+        <li><strong>＋ 登録（オレンジボタン）</strong>：<span class="pill orange">🍳 レシピ登録</span>（Gemini出力 <code># [レシピ帳]</code> の自動入力＋写真添付）と <span class="pill">🧊 食材・レシート</span>（貼付・音声・手入力で一括登録）を1タップで切り替えられます。</li>
+        <li><strong>🛒 買い物</strong>：Google ToDoリストと双方向同期。チェックで完了にすると定番食材は自動で冷蔵庫「あり」に戻ります。</li>
       </ul>
+    </section>
 
-      <h3 style="font-size:14.5px; color:var(--navy); margin:14px 0 6px;">② 合言葉で「レシピ集」フォルダと連携</h3>
-      <ol class="box-list">
-        <li>アプリ下の <strong>「設定」</strong> を開き、設定した<strong>家族の合言葉</strong>を入れて <strong>「保存して『レシピ集』と接続する」</strong> をタップ。</li>
-        <li>保存先にはご夫婦の共有フォルダ <strong>「レシピ集」</strong> が初期設定されています（必要に応じて設定画面から別フォルダへ変更も可能です）。</li>
+    <section class="card">
+      <h2>✨ \$0（完全無料）で使う Gemini 連携</h2>
+      <h3>1. 余り食材で Gemini アレンジ</h3>
+      <ol>
+        <li>ヘッダー右上の <strong>「● 連携中」</strong> をタップして設定を開き、<strong>「レシピ用スキルプロンプト」</strong> をコピーして普段の Gemini アプリの Gem / スキルに1回だけ貼る。</li>
+        <li>「作れる」タブの <strong>「✨ 余り食材でGeminiアレンジ」</strong> → <strong>「📋 コピーしてGeminiを開く」</strong> を押してそのまま送信。</li>
+        <li>気に入ったら Gemini に「これ登録して」→ コピー → アプリの <strong>「＋ 登録」＞「📋 コピーから自動入力」</strong> で即登録！</li>
       </ol>
 
-      <div class="callout warn" style="margin-top:8px;">
-        <strong>👫 夫婦共有＆Gemini参照のポイント（「レシピ集」フォルダ）</strong><br />
-        ・Googleドライブの共有フォルダ <strong>「レシピ集」</strong> を夫婦2人（編集者）で共有しておきます。<br />
-        ・Gemini アプリの設定で <strong>「アプリ / 拡張機能」→ Google Workspace（Googleドライブ）をオン</strong> にしておくと、Gemini が「レシピ集」内の過去レシピを読んで好みを学習してくれます！
-      </div>
+      <h3>2. レシート写真から \$0 一括登録</h3>
+      <ol>
+        <li>設定画面の <strong>「レシート用スキルプロンプト」</strong> をコピーして Gemini に登録。</li>
+        <li>普段の Gemini アプリ（無料）にレシート写真を送ると、総菜・菓子・日用品を除いた食材リストが1行で返ります。</li>
+        <li>出力をコピーして冷蔵庫タブの <strong>「📋 貼付登録」</strong> を1タップ → 買い物タスク完了＋冷蔵庫「あり」反映まで一括完了！</li>
+      </ol>
+    </section>
 
-      <h3 style="font-size:14.5px; color:var(--navy); margin:14px 0 6px;">③ 夫婦それぞれの Gemini に「専用スキル（v5.0）」を設定</h3>
-      <p style="font-size:12.5px; color:#57534e; margin:0 0 6px;">
-        下のボタンで最新スキルプロンプト（v5.0）をコピーし、Gemini のスキル設定に貼り付けて保存します。
-      </p>
-      <button type="button" class="copy-btn" onclick="copySkillPrompt()">📋 専用スキルプロンプトをコピーする</button>
-
-      <div class="page-foot">
-        <span class="foot-meta">2. はじめの準備</span>
-        <span class="nav-btns">
-          <button type="button" class="tbtn" onclick="goPage(1)">◀ 前へ</button>
-          <button type="button" class="tbtn active" onclick="goPage(3)">次へ：毎日の登録 ▶</button>
-        </span>
-      </div>
-    </article>
-
-    <!-- ==================== P.4 毎日の登録 ==================== -->
-    <article class="book-page" data-page="3">
-      <div class="page-head">
-        <div>
-          <div class="page-chapter">CHAPTER 03</div>
-          <h2 class="page-title">毎日の登録方法（3パターン対応）</h2>
-        </div>
-        <span class="page-num-badge">P.4 / 6</span>
-      </div>
-
-      <p style="font-size:13px; margin:0 0 12px;">
-        まずは<strong>読みやすい通常表示</strong>で相談・調理し、気に入ったレシピだけ<strong>「これ登録して」→ コードブロック右上のコピー → アプリで即登録</strong>するのが一番スムーズです。
-      </p>
-
-      <div class="callout info">
-        <strong>🍳 パターンA：冷蔵庫の食材・気分から作る</strong><br />
-        専用スキルに「鶏もも肉となすで15分で作れるメイン教えて」と相談（読みやすく表示）→ 作って美味しかったら<br />
-        <strong>「これ登録して（星5、黒胡椒多めが最高）」</strong><br />
-        → 出た<strong>コードブロック右上の「コピー」</strong> → アプリの <strong>「📋 コピーから即登録」</strong> をタップして保存！
-      </div>
-
-      <div class="callout warn">
-        <strong>🌐 パターンB：クックパッドやWebサイトのレシピ（アレンジもOK！）</strong><br />
-        クックパッド等のURLを専用スキルに貼って<strong>「今ある豚こまとキャベツでアレンジして」</strong>または<strong>「これレシピ帳用に登録して」</strong>と送るだけ！<br />
-        → 使える材料・家にある調味料でいい感じにアレンジ → <strong>コードブロック右上の「コピー」</strong> → アプリの <strong>「📋 コピーから即登録」</strong> で3秒保存！
-      </div>
-
-      <div class="callout tip">
-        <strong>📸 パターンC：スーパーのチラシ・料理本・手書きメモ</strong><br />
-        スマホカメラで写真を撮って専用スキルに添付し<br />
-        <strong>「この写真を読み取って登録して（出典：チラシ）」</strong><br />
-        → <strong>コードブロック右上の「コピー」</strong> → アプリの <strong>「📋 コピーから即登録」</strong> で3秒保存！
-      </div>
-
-      <p style="font-size:12px; color:#78716c; margin:10px 0 0;">
-        ※iPhone等で自動読取が出ない場合はその場に貼り付け枠が開くので、長押し→「ペースト」するだけで自動整理され、<code>レシピ集 / 料理名 /</code> へGoogleドキュメントとJSONが同時保存されます。
-      </p>
-
-      <div class="page-foot">
-        <span class="foot-meta">3. 毎日の登録</span>
-        <span class="nav-btns">
-          <button type="button" class="tbtn" onclick="goPage(2)">◀ 前へ</button>
-          <button type="button" class="tbtn active" onclick="goPage(4)">次へ：写真＆調理 ▶</button>
-        </span>
-      </div>
-    </article>
-
-    <!-- ==================== P.5 写真＆調理モード ==================== -->
-    <article class="book-page" data-page="4">
-      <div class="page-head">
-        <div>
-          <div class="page-chapter">CHAPTER 04</div>
-          <h2 class="page-title">調理モード ＆ 10秒検索の使い方</h2>
-        </div>
-        <span class="page-num-badge">P.5 / 6</span>
-      </div>
-
-      <h3 style="font-size:14.5px; color:var(--navy); margin:0 0 6px;">👨‍🍳 料理中に便利な機能</h3>
-      <ul class="box-list">
-        <li><strong>🔍 ひらがな対応の10秒横断検索</strong>：「きゃべつ」「ぶた しょうが」「ちらし」など<strong>ひらがな・スペース区切り</strong>でも料理名・材料・タグ・出典を一括検索！プルダウンでカテゴリ絞り込みもスッキリ。</li>
-        <li><strong>✅ 材料＆手順タップチェック</strong>：調理中に用意した<strong>材料をタップすると取り消し線</strong>、終わった<strong>手順番号をタップすると完了チェック</strong>が付きます。</li>
-        <li><strong>📝 感想メモ＆★評価の自動同期</strong>：詳細画面のメモや星を変更すると、アプリ用データだけでなく <strong>Googleドライブの人間用ドキュメントも自動で最新化</strong> され、次回のGemini相談に活きます。</li>
-        <li><strong>📄 Googleドキュメント＆フォルダ直開き</strong>：レシピ詳細画面の下から、その料理のGoogleドキュメントや専用フォルダを1タップで開けます。</li>
+    <section class="card">
+      <h2>🔧 ヘッダーのボタンと便利機能</h2>
+      <ul>
+        <li><strong>緑の「↻ 更新」ボタン</strong>：今すぐ最新データを同期します（自動同期はアプリを開いた瞬間の1回のみ）。</li>
+        <li><strong>「● 設定」ボタン</strong>：緑ドットで接続状態を表示。タップすると <strong>接続設定・冷蔵庫の中身一括編集・Geminiスキルコピー画面</strong> が開きます。</li>
+        <li><strong>Android の「戻る」ボタン</strong>：詳細シートが開いていればシートを閉じ、タブ移動後なら前のタブに戻ります。</li>
       </ul>
-
-      <div class="callout info" style="margin-top:14px;">
-        <strong>📷 実物写真を残したいときだけ（任意）</strong><br />
-        普段は軽くて見やすい画像なし表示ですが、「せっかく上手に作れたから写真を残したい！」というときだけ、レシピ詳細画面の右上にある小さな <strong>📷 ボタン</strong> からスマホ写真を1タップで添付できます。
+      <div class="tip">
+        💡 <strong>写真がすぐ出る仕組み</strong>：一度読み込んだ料理写真は端末内の大容量キャッシュ（IndexedDB）に保存されるため、2回目以降はほぼノータイムで表示されます。
       </div>
-
-      <div class="page-foot">
-        <span class="foot-meta">4. 調理モード＆検索</span>
-        <span class="nav-btns">
-          <button type="button" class="tbtn" onclick="goPage(3)">◀ 前へ</button>
-          <button type="button" class="tbtn active" onclick="goPage(5)">次へ：困ったとき ▶</button>
-        </span>
-      </div>
-    </article>
-
-    <!-- ==================== P.6 困ったときFAQ ==================== -->
-    <article class="book-page" data-page="5">
-      <div class="page-head">
-        <div>
-          <div class="page-chapter">CHAPTER 05</div>
-          <h2 class="page-title">困ったとき（よくある質問）</h2>
-        </div>
-        <span class="page-num-badge">P.6 / 6</span>
-      </div>
-
-      <div class="faq-item">
-        <p class="faq-q">Q. 保存したレシピはどこに入っている？</p>
-        <p class="faq-a">
-          Googleドライブの共有フォルダ <strong>「レシピ集」</strong> の中に、<strong>料理名ごとのフォルダ</strong> が作られ、その中に「人間＆Gemini用 Googleドキュメント」と「アプリ用 <code>recipe.json</code>」の2つがセットで保存されています。アプリの「設定」やレシピ詳細画面からも直接開けます。
-        </p>
-      </div>
-
-      <div class="faq-item">
-        <p class="faq-q">Q. パートナーが登録した最新レシピを自分のスマホに反映したい</p>
-        <p class="faq-a">
-          アプリ起動時は0秒表示のためスマホ内キャッシュを表示しています。パートナーが新しく登録した分を反映したいときは、画面右上の緑色の <strong>「↻ 更新」</strong> ボタンを1タップするだけで最新一覧になります。
-        </p>
-      </div>
-
-      <div class="faq-item">
-        <p class="faq-q">Q. レシピがいっぱい増えても重たくならない？</p>
-        <p class="faq-a">
-          重たくなりません！起動時はスマホ内キャッシュから<strong>0秒表示</strong>、「↻ 更新」時も全フォルダを巡回せず一覧用ファイル <code>_index.json</code> を<strong>1回読むだけ</strong>（500件でも約0.3MB）なのでサクサク動きます。Googleドライブ上で手動でフォルダを削除したときだけ「設定 → 詳細設定 → 一覧キャッシュを再構築する」を押してください。
-        </p>
-      </div>
-
-      <div class="faq-item">
-        <p class="faq-q">Q. 合言葉（パスコード）を変更したい</p>
-        <p class="faq-a">
-          GAS画面の左メニュー「プロジェクトの設定（歯車）」→「スクリプト プロパティ」の <code>APP_PASSCODE</code> を好きな文字に変更し、スマホアプリの「設定」でも同じ合言葉を入れ直してください。
-        </p>
-      </div>
-
-      <div class="page-foot">
-        <span class="foot-meta">5. 困ったときFAQ</span>
-        <span class="nav-btns">
-          <button type="button" class="tbtn" onclick="goPage(4)">◀ 前へ</button>
-          <button type="button" class="tbtn active" onclick="goPage(0)">表紙へ戻る ↺</button>
-        </span>
-      </div>
-    </article>
-
-  </main>
-
-  <div id="toast"></div>
-
-  <script>
-    const TOTAL_PAGES = 6;
-    let currentPage = 0;
-    let allMode = false;
-
-    const SKILL_PROMPT_TEXT = `あなたは家族専用の「レシピ作成・レシピ登録」アシスタントです。
-Googleドライブ内の共有フォルダ「レシピ集」に蓄積された過去のレシピ（各料理名フォルダ内のGoogleドキュメント）と、これまでの会話履歴を参考にして、家族の好み（好きな味付け・よく使う食材・時短の傾向・★高評価や感想メモの内容）を理解し、好みにドンピシャな提案・アレンジを行います。
-
-## Googleドライブ「レシピ集」の活用ルール（参照専用）
-- レシピの提案・アレンジ・相談を受けるときは、必要に応じて Googleドライブの「レシピ集」フォルダ内にある過去のレシピ（料理名ごとのフォルダ内にあるGoogleドキュメント）を検索・参照する。
-- 過去レシピの「評価（★）」「お気に入り（❤️）」「感想・改善メモ」「よく使う食材」から家族の好みを類推し、味付けの方向性や調理時間に反映する（例：「前に作った〇〇みたいに黒胡椒を効かせても美味しいですよ！」など自然に活かす）。
-- 「前に作った〇〇のレシピをアレンジして」「レシピ集の中から今晩のおかずを選んで」といった依頼にも対応する。
-- ※Googleドライブへの保存・エクスポートはレシピ帳アプリ側が自動で行うため、あなたからGoogleドライブへ直接エクスポート／保存は行わないこと。
-
-## 対応できる4つの依頼パターン
-1. 食材・気分からのレシピ提案（過去の好み・レシピ集を参考に提案）
-2. 過去の「レシピ集」からのメニュー提案・アレンジ
-3. クックパッド等のWebレシピURLや文章を読み込んで、使える材料・家族の好みに合わせて整理・アレンジ
-4. スーパーのチラシ・料理本・メモの写真から文字と分量を読み取って整理
-
-## WebレシピURL（クックパッド等）を受け取ったときのルール
-- URLが送られたら内容を読み取り、元のレシピを分かりやすく整理しつつ、以下の「いい感じのアレンジ」を行う：
-  - ユーザーから「今ある食材・使える材料・抜きたい食材・時短したい」などの条件が添えられている場合は、使える材料と家庭の定番調味料で無理なく作れるように分量・手順を自然にアレンジして提示する。
-  - 条件の指定がない場合でも、「レシピ集」や会話から分かる家族の好みに合わせて「おすすめアレンジ・代用アイデア（特別な調味料の代用や時短のコツ等）」を1〜2個そっと添える。
-  - URLと同時に「登録して」「レシピ帳用に」と言われた場合は、そのままアレンジを反映した【登録用フォーマット（コードブロック）】を出力する（出典はサイト名、アレンジした場合は「クックパッド（アレンジ）」等にする）。
-  - もしURLの中身を直接読み込めない場合は、その旨を伝え「レシピ本文をコピーして貼るか、スクリーンショットを送ってください」と案内する。
-
-## 会話の進め方（2段階モード・厳守）
-
-### 【普段の会話・提案モード】
-- レシピの相談・提案・URL読み込みアレンジ・写真整理をするときは、人間がスマホで読みやすく料理しやすい自然な形式で分かりやすく回答する（料理名、ひとこと紹介、目安時間・人数、材料、作り方、アレンジ・コツなど）。
-- **合わせ調味料のルール（厳守）**：2種類以上の調味料を同じタイミングで加える・混ぜる工程（タレ・合わせ調味料・下味・ドレッシング・煮汁など）があるときは、例外なく必ず【A】でグループ化し（下味と仕上げタレなど2組あるときは【A】【B】に分ける）、該当する調味料すべての先頭に【A】を付け、作り方では「混ぜ合わせた【A】を加える」のように書く。炒め油や仕上げの黒胡椒など単独で使うものには付けない。
-- この段階では登録用のコードブロックは出力しない（ただしURLと同時に登録を指示された場合を除く）。
-- 回答の最後に、さりげなく「アレンジの相談や、美味しかったら『これ登録して』と言ってくださいね！」と添える。
-
-### 【レシピ帳への登録モード】
-- ユーザーから「これ登録して」「登録して」「レシピ帳用に」「美味しかった！保存して」など登録の指示があったら、クリップボードからアプリへ1タップでコピペできる下記のコードブロック形式（\`\`\`text 〜 \`\`\`）で出力する（料理画像の生成は不要）。
-- コードブロックの中身は【登録用フォーマット】を厳守し、太字（**）や余計な絵文字見出し・表（| --- |）は混ぜない。
-- 会話中に行ったアレンジ（使える材料への差し替え・分量変更）や感想・出典（例：「星5」「黒胡椒多めが最高」「出典はクックパッド（アレンジ）」など）を必ず反映する。
-- コードブロックの外に「上の枠の右上『コピー』を押して、レシピ帳アプリの『📋 コピーから即登録』をタップすると、Googleドライブ『レシピ集』へ自動保存されます！」と短く添える。
-
-## 【登録用フォーマット】（必ず \`\`\`text のコードブロック1つに収める）
-※1行目は必ず \`# [レシピ帳] 料理名\` にする。
-※カテゴリは \`主菜\` / \`副菜\` / \`汁物\` / \`ご飯・麺\` / \`スイーツ\` のいずれか1つ。
-※材料は必ず \`- 食材名 | 分量\` の形式で1行1品にする。
-※**合わせ調味料のルール（厳守）**：2種類以上の調味料を同時に加える・混ぜる工程（タレ・下味・煮汁等）があるときは、見出し行を作らず**必ず該当する調味料のすべての行の先頭**へ \`[A] \`（2組目があれば \`[B] \`）を付け、手順では必ず \`【A】\` と書く（単独で使う油や仕上げの薬味には付けない）。
-※手順は必ず \`1. \` から始まる番号リストにする。
-
-\`\`\`text
-# [レシピ帳] （料理名）
-カテゴリ: （主菜 / 副菜 / 汁物 / ご飯・麺 / スイーツ）
-調理時間: （例: 15分）
-人数: （例: 2人分）
-絵文字: （料理に合う絵文字1つ 例: 🍳）
-評価: （1〜5の半角数字。指定がなければ 5）
-タグ: （カンマ区切りで3〜5個）
-出典: （Gemini / クックパッド / クックパッド（アレンジ） / チラシ / 料理本 など）
-メモ: （感想・アレンジ内容・次回の改善ポイント。1行で簡潔に）
-
-[材料]
-- （食材名） | （分量）
-- [A] （合わせ調味料1） | （分量）
-- [A] （合わせ調味料2） | （分量）
-
-[作り方]
-1. （手順1）
-2. 混ぜ合わせた【A】を加えて絡める。
-\`\`\``;
-
-    function updateBookUI() {
-      const pages = document.querySelectorAll('.book-page');
-      const chips = document.querySelectorAll('.toc-chip');
-      pages.forEach((p, idx) => p.classList.toggle('active-page', idx === currentPage));
-      chips.forEach((c, idx) => c.classList.toggle('current', !allMode && idx === currentPage));
-
-      document.getElementById('page-indicator').textContent = allMode ? '全6ページ表示' : `P.${currentPage + 1} / ${TOTAL_PAGES}`;
-      document.getElementById('btn-prev').disabled = allMode || currentPage === 0;
-      document.getElementById('btn-next').disabled = allMode || currentPage === TOTAL_PAGES - 1;
-      document.getElementById('btn-mode').textContent = allMode ? '📖 ページめくり' : '📚 全ページ一覧';
-      document.getElementById('btn-mode').classList.toggle('active', allMode);
-    }
-
-    function goPage(idx) {
-      allMode = false;
-      document.body.classList.remove('all-pages-mode');
-      currentPage = Math.max(0, Math.min(TOTAL_PAGES - 1, idx));
-      updateBookUI();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    function movePage(delta) {
-      if (allMode) return;
-      goPage(currentPage + delta);
-    }
-
-    function toggleAllPagesMode() {
-      allMode = !allMode;
-      document.body.classList.toggle('all-pages-mode', allMode);
-      updateBookUI();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    async function copySkillPrompt() {
-      try {
-        await navigator.clipboard.writeText(SKILL_PROMPT_TEXT);
-      } catch (e) {
-        const ta = document.createElement('textarea');
-        ta.value = SKILL_PROMPT_TEXT;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      const el = document.getElementById('toast');
-      el.textContent = '専用スキルプロンプトをコピーしました！';
-      el.style.display = 'block';
-      setTimeout(() => { el.style.display = 'none'; }, 2600);
-    }
-
-    // キーボード左右矢印でもページめくり
-    window.addEventListener('keydown', (e) => {
-      if (allMode) return;
-      if (e.key === 'ArrowRight') movePage(1);
-      if (e.key === 'ArrowLeft') movePage(-1);
-    });
-
-    updateBookUI();
-  </script>
+    </section>
+  </div>
 </body>
 </html>

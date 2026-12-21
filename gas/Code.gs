@@ -1,700 +1,1258 @@
+// ==========================================================================
+// おいしかったレシピ帳 × 冷蔵庫（本番 v6.0.0-prod-helium）
+// Model: gemini-helium / 15 calls/day / ゼロスタート対応
+// ==========================================================================
+
 /**
- * おいしかったレシピ帳 バックエンド v5.9 (Google Apps Script)
- *
- * アーキテクチャ（v5.9 循環モデル + 超軽量差分チェック対応）:
- * 1. 保存先は共有フォルダ「レシピ集」（既定ID: 1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1）へ一本化
- * 2. アプリから保存・更新すると、「レシピ集 / <レシピタイトル> /」フォルダを自動作成し、
- *    その中に以下の2ファイルをセットで作成・最新同期する:
- *      - <レシピタイトル>（Googleドキュメント：人間が読みやすく、Geminiスキルからも直接参照して好み学習に活用）
- *      - recipe.json（アプリ管理用の構造化JSON）
- *      - （任意）実物写真ファイル
- * 3. 高速一覧キャッシュ（_index.json）は「レシピ集」の外（システム専用キャッシュフォルダ）へ分離し、
- *    共有フォルダ「レシピ集」の中身を「料理名フォルダのみ」の美しい状態に保つ
- * 4. 変更バージョン（DATA_REV）による超軽量差分チェック（?action=list&since=<rev>）：
- *    変更なし時はDriveAppを一切呼ばずに即応答し、夫婦間の自動バックグラウンド同期を実現
- * 5. 簡易パスコード（合言葉）認証（スクリプトプロパティ: APP_PASSCODE）
+ * おいしかったレシピ帳 × 冷蔵庫（本番）
+ * ファイル: Config.gs
+ * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const DEFAULT_ROOT_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1'; // 共有「レシピ集」フォルダ
-const LEGACY_DATA_FOLDER_NAME = 'おいしかったレシピ帳_データ';
-const SYSTEM_CACHE_FOLDER_NAME = 'おいしかったレシピ帳_システムキャッシュ';
-const SYSTEM_CACHE_FOLDER_ID_PROP = 'SYSTEM_CACHE_FOLDER_ID';
-const ROOT_FOLDER_ID_PROP = 'ROOT_FOLDER_ID';
-const DATA_REV_PROP = 'DATA_REV';
+const APP_VERSION = '6.0.0-prod-helium';
+const DAILY_AI_LIMIT = 15;
+
+// 既存「レシピ集」フォルダ（読み取り専用で参照）
+const DEFAULT_RECIPE_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1';
 const RECIPE_JSON_FILENAME = 'recipe.json';
-const INDEX_CACHE_FILENAME = '_index.json';
-const VALID_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
 
-function getDataRev_() {
-  const props = PropertiesService.getScriptProperties();
-  let rev = props.getProperty(DATA_REV_PROP);
-  if (!rev) {
-    rev = String(Date.now());
-    props.setProperty(DATA_REV_PROP, rev);
-  }
-  return String(rev);
-}
+// 本番デフォルト設定
+const DEFAULT_PASSCODE = 'fridge2026';
+const DEFAULT_SPREADSHEET_ID = '1WVItlGFI8c9qiKfJWpc1PrqbVHTMoOT9CWmc3IGd7MM';
+const DEFAULT_SPREADSHEET_NAME = '冷蔵庫管理_共通DB';
+const DEFAULT_TASK_LIST_TITLE = '買い物リスト';
 
-function bumpDataRev_() {
-  const props = PropertiesService.getScriptProperties();
-  const prev = Number(props.getProperty(DATA_REV_PROP) || 0);
-  const next = Math.max(Date.now(), isNaN(prev) ? 0 : prev + 1);
-  const rev = String(next);
-  props.setProperty(DATA_REV_PROP, rev);
-  return rev;
-}
+// スプレッドシートのシート名定義
+const SHEET_NAMES = {
+  MASTER: '食材マスタ',
+  INVENTORY: '冷蔵庫在庫',
+  RECIPE_EXT: 'レシピ拡張'
+};
 
-// ============================================================
-// 初回セットアップ・管理用ヘルパー（GASエディタから手動実行）
-// ============================================================
+// ステータス定数（あり／なし の2択のみ）
+const STOCK_STATUS = {
+  IN_STOCK: 'あり',
+  OUT_OF_STOCK: 'なし'
+};
+
+// 生鮮カテゴリ（Phase 3 の7日間未更新リセット対象）
+const PERISHABLE_CATEGORIES = [
+  '肉・魚',
+  '野菜・きのこ',
+  '乳製品・卵',
+  '豆腐・加工品'
+];
+
+// スクリプトプロパティキー
+const PROP_KEYS = {
+  PASSCODE: 'APP_PASSCODE',
+  SPREADSHEET_ID: 'SPREADSHEET_ID',
+  TASK_LIST_ID: 'TASK_LIST_ID',
+  TASK_LIST_TITLE: 'TASK_LIST_TITLE',
+  RECIPE_FOLDER_ID: 'RECIPE_FOLDER_ID',
+  LAST_TASK_SYNC_AT: 'LAST_TASK_SYNC_AT',
+  GEMINI_API_KEY: 'GEMINI_API_KEY'
+};
 
 /**
- * 【管理用】合言葉や保存先「レシピ集」フォルダの設定確認を行います。
+ * 設定値を取得（未設定時は安全なデフォルトを補完）
  */
-function setupInitialConfig() {
+function getConfig_() {
   const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('APP_PASSCODE')) {
-    props.setProperty('APP_PASSCODE', 'recipe2026');
-  }
-  const rootFolder = getRootFolder_();
-  Logger.log('=== v5.0 設定確認 ===');
-  Logger.log('合言葉 (APP_PASSCODE): ' + props.getProperty('APP_PASSCODE'));
-  Logger.log('保存先フォルダ: ' + rootFolder.getName() + ' (' + rootFolder.getId() + ') / ' + rootFolder.getUrl());
+  return {
+    passcode: String(props.getProperty(PROP_KEYS.PASSCODE) || DEFAULT_PASSCODE).trim(),
+    spreadsheetId: String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID).trim(),
+    taskListId: String(props.getProperty(PROP_KEYS.TASK_LIST_ID) || '').trim(),
+    taskListTitle: String(props.getProperty(PROP_KEYS.TASK_LIST_TITLE) || DEFAULT_TASK_LIST_TITLE).trim(),
+    recipeFolderId: String(props.getProperty(PROP_KEYS.RECIPE_FOLDER_ID) || DEFAULT_RECIPE_FOLDER_ID).trim(),
+    lastTaskSyncAt: String(props.getProperty(PROP_KEYS.LAST_TASK_SYNC_AT) || '').trim(),
+    geminiApiKey: String(props.getProperty(PROP_KEYS.GEMINI_API_KEY) || '').trim()
+  };
 }
 
 /**
- * 【管理用】旧フォルダ「おいしかったレシピ帳_データ」から「レシピ集」へ手動移行を実行します。
+ * 簡易パスコード検証
  */
-function runLegacyMigration() {
-  const rootFolder = getRootFolder_();
-  const count = migrateFromLegacyFolder_(rootFolder);
-  Logger.log('旧フォルダからの移行完了: ' + count + ' 件');
-}
-
-// ============================================================
-// Webアプリ エントリポイント (doGet / doPost)
-// ============================================================
-
-function doGet(e) {
-  const params = (e && e.parameter) ? e.parameter : {};
-
-  if (params.action === 'photo') {
-    try {
-      verifyPasscode_(params.passcode || '');
-      return jsonResponse_(getPhotoDataUrlById_(params.id || ''));
-    } catch (err) {
-      return jsonResponse_({ status: 'error', message: err.message || String(err) });
-    }
-  }
-
-  if (params.action === 'photos') {
-    try {
-      verifyPasscode_(params.passcode || '');
-      return jsonResponse_(getPhotosBatchByIds_(params.ids || ''));
-    } catch (err) {
-      return jsonResponse_({ status: 'error', message: err.message || String(err) });
-    }
-  }
-
-  if (params.action === 'list' || params.action === 'refresh' || params.action === 'sync') {
-    try {
-      verifyPasscode_(params.passcode || '');
-      const forceRebuild = (params.action === 'refresh' || params.action === 'sync' || params.rebuild === '1');
-      const sinceRev = (!forceRebuild && params.since) ? String(params.since).trim() : '';
-      if (sinceRev && sinceRev === getDataRev_()) {
-        return jsonResponse_({
-          status: 'ok',
-          version: '5.9',
-          unchanged: true,
-          rev: sinceRev
-        });
-      }
-      const payload = buildListResponse_(forceRebuild);
-      return jsonResponse_(payload);
-    } catch (err) {
-      return jsonResponse_({ status: 'error', message: err.message || String(err) });
-    }
-  }
-
-  // HtmlService 配信モード
-  try {
-    return HtmlService.createHtmlOutputFromFile('index')
-      .setTitle('おいしかったレシピ帳')
-      .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')
-      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
-  } catch (err) {
-    return jsonResponse_({
-      status: 'ok',
-      version: '5.9',
-      message: 'おいしかったレシピ帳 GAS API (v5.9) は正常に稼働しています。'
-    });
-  }
-}
-
-function doPost(e) {
-  try {
-    if (!e || !e.postData || !e.postData.contents) {
-      throw new Error('リクエスト本文が空です。');
-    }
-    const body = JSON.parse(e.postData.contents);
-    const result = handleAction_(body);
-    return jsonResponse_(result);
-  } catch (err) {
-    return jsonResponse_({ status: 'error', message: err.message || String(err) });
-  }
-}
-
-// ============================================================
-// HtmlService (google.script.run) 向けサーバー関数
-// ============================================================
-
-function apiGetRecipes(passcode, forceRebuild, sinceRev) {
-  try {
-    verifyPasscode_(passcode || '');
-    const rebuild = Boolean(forceRebuild);
-    const since = (!rebuild && sinceRev) ? String(sinceRev).trim() : '';
-    if (since && since === getDataRev_()) {
-      return { status: 'ok', version: '5.9', unchanged: true, rev: since };
-    }
-    return buildListResponse_(rebuild);
-  } catch (err) {
-    return { status: 'error', message: err.message || String(err) };
-  }
-}
-
-function apiGetPhoto(passcode, fileId) {
-  try {
-    verifyPasscode_(passcode || '');
-    return getPhotoDataUrlById_(fileId || '');
-  } catch (err) {
-    return { status: 'error', message: err.message || String(err) };
-  }
-}
-
-function apiGetPhotos(passcode, idsCsv) {
-  try {
-    verifyPasscode_(passcode || '');
-    return getPhotosBatchByIds_(idsCsv || '');
-  } catch (err) {
-    return { status: 'error', message: err.message || String(err) };
-  }
-}
-
-function apiPostAction(body) {
-  try {
-    return handleAction_(body || {});
-  } catch (err) {
-    return { status: 'error', message: err.message || String(err) };
-  }
-}
-
-// ============================================================
-// コアアクションディスパッチャ
-// ============================================================
-
-function handleAction_(body) {
-  verifyPasscode_(body.passcode || '');
-  const action = body.action;
-
-  if (action === 'list') {
-    const since = body.since ? String(body.since).trim() : '';
-    if (since && since === getDataRev_()) {
-      return { status: 'ok', version: '5.9', unchanged: true, rev: since };
-    }
-    return buildListResponse_(false);
-  }
-  if (action === 'refresh' || action === 'sync') {
-    return buildListResponse_(true);
-  }
-  if (action === 'saveConfig') {
-    return saveRootFolderConfig_(body.rootFolderUrl || body.rootFolderId || '');
-  }
-  if (action === 'migrateLegacy') {
-    const rootFolder = getRootFolder_();
-    const migratedCount = migrateFromLegacyFolder_(rootFolder);
-    const resp = buildListResponse_(true);
-    resp.migratedCount = migratedCount;
-    return resp;
-  }
-  if (action === 'save') {
-    return saveRecipe_(body.recipe || body);
-  }
-  if (action === 'update') {
-    return updateRecipe_(body.recipe || body);
-  }
-  if (action === 'delete') {
-    return deleteRecipe_(body.id || (body.recipe && body.recipe.id));
-  }
-  throw new Error('未対応の action です: ' + action);
-}
-
-// ============================================================
-// パスコード検証
-// ============================================================
-
 function verifyPasscode_(provided) {
+  const cfg = getConfig_();
   const props = PropertiesService.getScriptProperties();
-  let expected = props.getProperty('APP_PASSCODE');
-  if (!expected) {
-    expected = 'recipe2026';
-    props.setProperty('APP_PASSCODE', expected);
+  if (!props.getProperty(PROP_KEYS.PASSCODE)) {
+    props.setProperty(PROP_KEYS.PASSCODE, DEFAULT_PASSCODE);
   }
-  if (String(provided || '').trim() !== String(expected).trim()) {
-    throw new Error('合言葉（パスコード）が正しくありません。設定を確認してください。');
+  if (String(provided || '').trim() !== cfg.passcode) {
+    throw new Error('合言葉（パスコード）が正しくありません。');
   }
 }
 
-// ============================================================
-// 保存先「レシピ集」フォルダ管理
-// ============================================================
-
-function extractFolderId_(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  const m1 = s.match(/\/folders\/([a-zA-Z0-9_-]+)/);
-  if (m1) return m1[1];
-  const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (m2) return m2[1];
-  return s.replace(/[^a-zA-Z0-9_-]/g, '');
-}
-
-function getRootFolder_() {
+/**
+ * 【初回1回だけ手動実行】テスト用スプレッドシート・50品目マスタ・テスト用ToDoリストを一括作成
+ */
+function setupTestEnvironment() {
   const props = PropertiesService.getScriptProperties();
-  const configuredId = extractFolderId_(props.getProperty(ROOT_FOLDER_ID_PROP) || '') || DEFAULT_ROOT_FOLDER_ID;
-  try {
-    const f = DriveApp.getFolderById(configuredId);
-    if (!f.isTrashed()) return f;
-  } catch (err) {
-    Logger.log('指定フォルダIDにアクセスできません (' + configuredId + '): ' + err.message);
+  if (!props.getProperty(PROP_KEYS.PASSCODE)) {
+    props.setProperty(PROP_KEYS.PASSCODE, DEFAULT_PASSCODE);
   }
-  // フォールバック：マイドライブから「レシピ集」フォルダを検索または作成
-  const it = DriveApp.getFoldersByName('レシピ集');
-  if (it.hasNext()) return it.next();
-  return DriveApp.createFolder('レシピ集');
+  if (!props.getProperty(PROP_KEYS.TASK_LIST_TITLE)) {
+    props.setProperty(PROP_KEYS.TASK_LIST_TITLE, DEFAULT_TASK_LIST_TITLE);
+  }
+  if (!props.getProperty(PROP_KEYS.RECIPE_FOLDER_ID)) {
+    props.setProperty(PROP_KEYS.RECIPE_FOLDER_ID, DEFAULT_RECIPE_FOLDER_ID);
+  }
+
+  // 1. 共通スプレッドシート（2シート＋初期50品目マスタ）を作成・確認
+  const ss = getOrCreateSpreadsheet_();
+  const masterCount = ensureMasterAndInventoryInitialized_(ss);
+
+  // 2. テスト用 Google ToDoリストを作成・確認
+  const taskList = getOrCreateTaskList_();
+
+  const summary = {
+    version: APP_VERSION,
+    spreadsheetName: ss.getName(),
+    spreadsheetId: ss.getId(),
+    spreadsheetUrl: ss.getUrl(),
+    masterCount: masterCount,
+    taskListTitle: taskList.title,
+    taskListId: taskList.id,
+    recipeFolderId: getConfig_().recipeFolderId,
+    passcodeHint: 'スクリプトプロパティ APP_PASSCODE を確認（初期値: ' + DEFAULT_PASSCODE + '）'
+  };
+
+  Logger.log('=== テスト環境セットアップ完了 ===');
+  Logger.log(JSON.stringify(summary, null, 2));
+  return summary;
 }
 
-function saveRootFolderConfig_(rawUrlOrId) {
+/**
+ * 現在時刻をISO文字列で返す
+ */
+function nowIso_() {
+  return new Date().toISOString();
+}
+
+/**
+ * JSONレスポンス生成ヘルパー
+ */
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+
+/**
+ * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
+ * ファイル: SheetDb.gs
+ * 役割: 共通スプレッドシート（食材マスタ／冷蔵庫在庫）の初期化・CRUD・表記ゆれ照合
+ */
+
+// 初期テンプレは空（必要な食材・調味料だけをアプリ・レシートから蓄積）
+const DEFAULT_MASTER_ITEMS = [];
+
+/**
+ * 共通スプレッドシートを取得（未作成時は新規作成してプロパティに保存）
+ */
+function getOrCreateSpreadsheet_() {
   const props = PropertiesService.getScriptProperties();
-  const folderId = extractFolderId_(rawUrlOrId) || DEFAULT_ROOT_FOLDER_ID;
-
-  try {
-    const f = DriveApp.getFolderById(folderId);
-    if (f.isTrashed()) {
-      throw new Error('指定されたフォルダがゴミ箱に入っています。');
-    }
-  } catch (err) {
-    throw new Error('フォルダを開けません。URL・IDが正しいか、Googleドライブのアクセス権を確認してください。');
-  }
-
-  props.setProperty(ROOT_FOLDER_ID_PROP, folderId);
-  bumpDataRev_();
-  return buildListResponse_(true);
-}
-
-function sanitizeDriveName_(rawTitle) {
-  const cleaned = String(rawTitle || '無題のレシピ')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/[\\/:*?"<>|]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return (cleaned || '無題のレシピ').slice(0, 80);
-}
-
-function createUniqueRecipeFolder_(rootFolder, rawTitle) {
-  const baseName = sanitizeDriveName_(rawTitle);
-  let candidate = baseName;
-  let suffix = 2;
-  while (rootFolder.getFoldersByName(candidate).hasNext()) {
-    candidate = baseName + ' (' + suffix + ')';
-    suffix++;
-  }
-  return rootFolder.createFolder(candidate);
-}
-
-function renameFolderUniquely_(rootFolder, targetFolder, rawTitle) {
-  const baseName = sanitizeDriveName_(rawTitle);
-  if (targetFolder.getName() === baseName) return;
-  let candidate = baseName;
-  let suffix = 2;
-  while (true) {
-    const it = rootFolder.getFoldersByName(candidate);
-    let conflict = false;
-    while (it.hasNext()) {
-      if (it.next().getId() !== targetFolder.getId()) {
-        conflict = true;
-        break;
-      }
-    }
-    if (!conflict) break;
-    candidate = baseName + ' (' + suffix + ')';
-    suffix++;
-  }
-  targetFolder.setName(candidate);
-}
-
-function findFileInFolder_(folder, filename) {
-  const it = folder.getFilesByName(filename);
-  return it.hasNext() ? it.next() : null;
-}
-
-function findRecipeFolderById_(rootFolder, recipeId, hintFolderId) {
-  if (hintFolderId) {
-    try {
-      const f = DriveApp.getFolderById(hintFolderId);
-      if (!f.isTrashed()) return f;
-    } catch (err) {
-      Logger.log('ヒントフォルダID無効: ' + err.message);
-    }
-  }
-  const folders = rootFolder.getFolders();
-  while (folders.hasNext()) {
-    const sub = folders.next();
-    if (sub.isTrashed()) continue;
-    const jsonFile = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
-    if (!jsonFile) continue;
-    try {
-      const data = JSON.parse(jsonFile.getBlob().getDataAsString('UTF-8'));
-      if (data && data.id === recipeId) return sub;
-    } catch (err) {
-      // skip invalid json
-    }
-  }
-  return null;
-}
-
-// ============================================================
-// 一覧取得 & 高速インデックス（システム専用キャッシュへ分離）
-// ============================================================
-
-function getSystemCacheFolder_() {
-  const props = PropertiesService.getScriptProperties();
-  const savedId = props.getProperty(SYSTEM_CACHE_FOLDER_ID_PROP);
+  const savedId = String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID || '').trim();
   if (savedId) {
     try {
-      const f = DriveApp.getFolderById(savedId);
-      if (!f.isTrashed()) return f;
+      const opened = SpreadsheetApp.openById(savedId);
+      if (!props.getProperty(PROP_KEYS.SPREADSHEET_ID)) {
+        props.setProperty(PROP_KEYS.SPREADSHEET_ID, opened.getId());
+      }
+      return opened;
     } catch (err) {
-      // recreate below
+      Logger.log('既存SPREADSHEET_IDを開けないため新規作成します: ' + err.message);
     }
   }
-  const it = DriveApp.getFoldersByName(SYSTEM_CACHE_FOLDER_NAME);
-  let folder = null;
-  while (it.hasNext()) {
-    const cand = it.next();
-    if (!cand.isTrashed()) {
-      folder = cand;
-      break;
-    }
-  }
-  if (!folder) {
-    folder = DriveApp.createFolder(SYSTEM_CACHE_FOLDER_NAME);
-  }
-  props.setProperty(SYSTEM_CACHE_FOLDER_ID_PROP, folder.getId());
-  return folder;
-}
 
-function getIndexCacheFilename_(rootFolder) {
-  return '_index_' + rootFolder.getId() + '.json';
+  const ss = SpreadsheetApp.create(DEFAULT_SPREADSHEET_NAME);
+  props.setProperty(PROP_KEYS.SPREADSHEET_ID, ss.getId());
+  return ss;
 }
 
 /**
- * 共有フォルダ「レシピ集」直下にはみ出していた旧 _index.json があれば自動でゴミ箱へ片付ける
+ * 2シート（食材マスタ／冷蔵庫在庫）とヘッダー・初期50品目を保証する
  */
-function cleanupStrayIndexInRoot_(rootFolder) {
+function ensureMasterAndInventoryInitialized_(ss) {
+  const spreadsheet = ss || getOrCreateSpreadsheet_();
+
+  // シート1: 食材マスタ
+  let masterSheet = spreadsheet.getSheetByName(SHEET_NAMES.MASTER);
+  if (!masterSheet) {
+    const first = spreadsheet.getSheets()[0];
+    if (first && first.getLastRow() === 0 && first.getName() !== SHEET_NAMES.INVENTORY) {
+      masterSheet = first;
+      masterSheet.setName(SHEET_NAMES.MASTER);
+    } else {
+      masterSheet = spreadsheet.insertSheet(SHEET_NAMES.MASTER);
+    }
+  }
+
+  if (masterSheet.getLastRow() === 0) {
+    masterSheet.appendRow(['食材ID', '標準名', 'カテゴリ', '表記ゆれキーワード']);
+    masterSheet.getRange(1, 1, 1, 4).setFontWeight('bold').setBackground('#FFF7ED');
+    masterSheet.setFrozenRows(1);
+    if (DEFAULT_MASTER_ITEMS.length > 0) {
+      masterSheet.getRange(2, 1, DEFAULT_MASTER_ITEMS.length, 4).setValues(DEFAULT_MASTER_ITEMS);
+    }
+  }
+
+  // シート2: 冷蔵庫在庫
+  let invSheet = spreadsheet.getSheetByName(SHEET_NAMES.INVENTORY);
+  if (!invSheet) {
+    invSheet = spreadsheet.insertSheet(SHEET_NAMES.INVENTORY);
+  }
+
+  if (invSheet.getLastRow() === 0) {
+    invSheet.appendRow(['食材ID', 'ステータス', '最終更新日時']);
+    invSheet.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#ECFDF5');
+    invSheet.setFrozenRows(1);
+    if (DEFAULT_MASTER_ITEMS.length > 0) {
+      const now = nowIso_();
+      const initialRows = DEFAULT_MASTER_ITEMS.map(function (row) {
+        return [row[0], STOCK_STATUS.OUT_OF_STOCK, now];
+      });
+      invSheet.getRange(2, 1, initialRows.length, 3).setValues(initialRows);
+    }
+  }
+
+  return Math.max(0, masterSheet.getLastRow() - 1);
+}
+
+/**
+ * 【手動実行用】食材マスタと冷蔵庫在庫をヘッダー行だけ残してすべて空にする（レシピはそのまま）
+ */
+function clearAllIngredientsMasterAndInventory() {
+  const ss = getOrCreateSpreadsheet_();
+  ensureMasterAndInventoryInitialized_(ss);
+  const masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+  const invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+
+  if (masterSheet.getLastRow() > 1) {
+    masterSheet.deleteRows(2, masterSheet.getLastRow() - 1);
+  }
+  if (invSheet.getLastRow() > 1) {
+    invSheet.deleteRows(2, invSheet.getLastRow() - 1);
+  }
+  Logger.log('食材マスタ・冷蔵庫在庫をすべてクリアしました（ヘッダーのみ保持）');
+  return { cleared: true };
+}
+
+/**
+ * 【本番ゼロスタート用】マスタ・在庫・買い物リストをすべて0件にする（レシピ集はそのまま維持）
+ */
+function resetAllDataToZero() {
+  clearAllIngredientsMasterAndInventory();
+  let deletedTasks = 0;
   try {
-    const it = rootFolder.getFilesByName(INDEX_CACHE_FILENAME);
-    let cleaned = 0;
-    while (it.hasNext()) {
-      const f = it.next();
-      if (!f.isTrashed()) {
-        f.setTrashed(true);
-        cleaned++;
+    const taskData = listTasks_(true);
+    const taskListId = taskData.taskListId;
+    (taskData.items || []).forEach(function (t) {
+      if (t && t.id) {
+        try {
+          Tasks.Tasks.remove(taskListId, t.id);
+          deletedTasks++;
+        } catch (err) {
+          Logger.log('タスク削除スキップ: ' + err.message);
+        }
       }
-    }
-    return cleaned;
+    });
   } catch (err) {
-    Logger.log('旧 _index.json 片付けスキップ: ' + err.message);
-    return 0;
+    Logger.log('買い物リスト初期化スキップ: ' + err.message);
   }
-}
-
-function hasAnyRecipeSubfolder_(rootFolder) {
-  const folders = rootFolder.getFolders();
-  while (folders.hasNext()) {
-    const sub = folders.next();
-    if (!sub.isTrashed() && findFileInFolder_(sub, RECIPE_JSON_FILENAME)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function buildListResponse_(forceRebuild) {
-  const rootFolder = getRootFolder_();
-  const cleanedStrayIndex = cleanupStrayIndexInRoot_(rootFolder);
-  let migratedCount = 0;
-
-  // 初回v5.0移行チェック：システムキャッシュも料理名フォルダも未作成の初回のみ自動引き継ぎ
-  const cacheFolder = getSystemCacheFolder_();
-  const hasIndex = Boolean(findFileInFolder_(cacheFolder, getIndexCacheFilename_(rootFolder)));
-  if (!hasIndex && !hasAnyRecipeSubfolder_(rootFolder)) {
-    migratedCount = migrateFromLegacyFolder_(rootFolder);
-  }
-
-  const recipes = loadAllRecipes_(rootFolder, forceRebuild || migratedCount > 0);
+  Logger.log('本番ゼロスタート完了: マスタ0件 / 在庫0件 / 買い物タスク削除 ' + deletedTasks + '件（レシピは維持）');
   return {
     status: 'ok',
-    version: '5.9',
-    rev: getDataRev_(),
-    folderId: rootFolder.getId(),
-    folderName: rootFolder.getName(),
-    folderUrl: rootFolder.getUrl(),
-    migratedCount: migratedCount,
-    cleanedStrayIndex: cleanedStrayIndex,
-    recipes: recipes
+    masterCount: 0,
+    inventoryCount: 0,
+    deletedTasks: deletedTasks,
+    recipesKept: true
   };
 }
 
-function loadAllRecipes_(rootFolder, forceRebuild) {
-  if (!forceRebuild) {
-    const cacheFolder = getSystemCacheFolder_();
-    const indexFile = findFileInFolder_(cacheFolder, getIndexCacheFilename_(rootFolder));
-    if (indexFile) {
-      try {
-        const cached = JSON.parse(indexFile.getBlob().getDataAsString('UTF-8'));
-        if (Array.isArray(cached)) {
-          return cached;
-        }
-      } catch (err) {
-        Logger.log('システムキャッシュ読込失敗のため再構築します: ' + err.message);
-      }
-    }
-  }
-  return rebuildIndexCache_(rootFolder);
-}
+/**
+ * 【手動実行可】既存スプレッドシートへ不足分の定番食材マスタ（ING051以降など）と表記ゆれを反映
+ */
+function updateMasterWithRecipeIngredients() {
+  const ss = getOrCreateSpreadsheet_();
+  ensureMasterAndInventoryInitialized_(ss);
+  const masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+  const invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
 
-function rebuildIndexCache_(rootFolder) {
-  const folders = rootFolder.getFolders();
-  const entries = [];
-
-  while (folders.hasNext()) {
-    const sub = folders.next();
-    if (sub.isTrashed()) continue;
-    const jsonFile = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
-    if (!jsonFile) continue;
-
-    try {
-      const text = jsonFile.getBlob().getDataAsString('UTF-8');
-      const data = JSON.parse(text);
-      if (data && data.id) {
-        let dirty = false;
-        if (!data.recipeFolderId) { data.recipeFolderId = sub.getId(); dirty = true; }
-        if (!data.recipeFolderUrl) { data.recipeFolderUrl = sub.getUrl(); dirty = true; }
-        // フォルダ内に未紐付けの写真ファイルが残っていれば自動復元して紐付ける
-        if (!data.photoFileId) {
-          const orphanImg = findFirstImageInFolder_(sub);
-          if (orphanImg) {
-            data.photoFileId = orphanImg.getId();
-            data.photoUrl = 'gas-photo://' + data.photoFileId;
-            dirty = true;
-          }
-        } else if (data.photoUrl && data.photoUrl.indexOf('lh3.googleusercontent.com') !== -1) {
-          data.photoUrl = 'gas-photo://' + data.photoFileId;
-          dirty = true;
-        }
-        if (dirty) {
-          try { writeRecipeJsonToFolder_(sub, data); } catch (e) {}
-        }
-        entries.push({
-          createdMs: sub.getDateCreated().getTime(),
-          savedAt: String(data.savedAt || ''),
-          recipe: data
-        });
-      }
-    } catch (err) {
-      Logger.log('recipe.json 読込スキップ (' + sub.getName() + '): ' + err.message);
-    }
-  }
-
-  entries.sort(function (a, b) {
-    if (b.savedAt !== a.savedAt) return b.savedAt.localeCompare(a.savedAt);
-    return b.createdMs - a.createdMs;
+  const mLast = masterSheet.getLastRow();
+  const existingMasterRows = mLast >= 2 ? masterSheet.getRange(2, 1, mLast - 1, 4).getValues() : [];
+  const masterRowById = {};
+  existingMasterRows.forEach(function (r, idx) {
+    masterRowById[String(r[0] || '').trim()] = idx + 2;
   });
 
-  const recipes = entries.map(function (e) { return e.recipe; });
-  saveIndexCache_(rootFolder, recipes);
-  bumpDataRev_();
-  return recipes;
-}
+  const iLast = invSheet.getLastRow();
+  const existingInvIds = {};
+  if (iLast >= 2) {
+    invSheet.getRange(2, 1, iLast - 1, 1).getValues().forEach(function (r) {
+      existingInvIds[String(r[0] || '').trim()] = true;
+    });
+  }
 
-function saveIndexCache_(rootFolder, recipes) {
-  try {
-    const text = JSON.stringify(recipes);
-    const cacheFolder = getSystemCacheFolder_();
-    const filename = getIndexCacheFilename_(rootFolder);
-    const indexFile = findFileInFolder_(cacheFolder, filename);
-    if (indexFile) {
-      indexFile.setContent(text);
+  const now = nowIso_();
+  let added = 0;
+  let updated = 0;
+
+  DEFAULT_MASTER_ITEMS.forEach(function (item) {
+    const id = item[0];
+    if (masterRowById[id]) {
+      masterSheet.getRange(masterRowById[id], 1, 1, 4).setValues([item]);
+      updated++;
     } else {
-      cacheFolder.createFile(filename, text, MimeType.PLAIN_TEXT);
+      masterSheet.appendRow(item);
+      added++;
     }
-    cleanupStrayIndexInRoot_(rootFolder);
-  } catch (err) {
-    Logger.log('システムキャッシュ保存エラー: ' + err.message);
+    if (!existingInvIds[id]) {
+      invSheet.appendRow([id, STOCK_STATUS.OUT_OF_STOCK, now]);
+    }
+  });
+
+  Logger.log('食材マスタ更新完了: 追加=' + added + '件 / キーワード更新=' + updated + '件 / 合計=' + DEFAULT_MASTER_ITEMS.length + '件');
+  return { added: added, updated: updated, total: DEFAULT_MASTER_ITEMS.length };
+}
+
+/**
+ * アプリから新しい定番食材／調味料をマスタへ追加し、初期状態で「あり」にする
+ */
+function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
+  const name = String(rawName || '').trim();
+  if (!name) throw new Error('追加する食材名を入力してください。');
+  const category = String(rawCategory || '野菜・きのこ').trim() || '野菜・きのこ';
+  const aliases = String(rawAliases || '').trim();
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    ensureMasterAndInventoryInitialized_(ss);
+    const masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    const invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+
+    const mLast = masterSheet.getLastRow();
+    const existingRows = mLast >= 2 ? masterSheet.getRange(2, 1, mLast - 1, 4).getValues() : [];
+    const normNew = normalizeText_(name);
+
+    let maxNum = 0;
+    for (let i = 0; i < existingRows.length; i++) {
+      const id = String(existingRows[i][0] || '').trim();
+      const exName = String(existingRows[i][1] || '').trim();
+      const m = id.match(/^ING(\d+)$/i);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+      if (normalizeText_(exName) === normNew) {
+        return {
+          added: false,
+          duplicate: true,
+          item: {
+            id: id,
+            name: exName,
+            category: String(existingRows[i][2] || category).trim(),
+            aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+          }
+        };
+      }
+    }
+
+    const nextNum = maxNum + 1;
+    const newId = 'ING' + (nextNum < 100 ? ('00' + nextNum).slice(-3) : String(nextNum));
+    const status = initialInStock === false ? STOCK_STATUS.OUT_OF_STOCK : STOCK_STATUS.IN_STOCK;
+    const now = nowIso_();
+
+    masterSheet.appendRow([newId, name, category, aliases]);
+    invSheet.appendRow([newId, status, now]);
+    SpreadsheetApp.flush();
+
+    return {
+      added: true,
+      duplicate: false,
+      item: {
+        id: newId,
+        name: name,
+        category: category,
+        aliases: aliases ? aliases.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [],
+        isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1,
+        status: status,
+        inStock: status === STOCK_STATUS.IN_STOCK,
+        updatedAt: now
+      }
+    };
+  } finally {
+    lock.releaseLock();
   }
 }
 
-function upsertIndexCacheItem_(rootFolder, recipe) {
-  const list = loadAllRecipes_(rootFolder, false);
-  let found = false;
-  const next = list.map(function (item) {
-    if (item && item.id === recipe.id) {
-      found = true;
-      return recipe;
+/**
+ * ④ AIが既存マスタと同一と判定した表記ゆれを自動で学習・追記する（2回目以降はAI不要で0秒一致）
+ */
+function appendAliasIfNeeded_(ingredientId, rawAlias) {
+  const id = String(ingredientId || '').trim();
+  const alias = String(rawAlias || '').trim();
+  if (!id || !alias || alias.length < 2) return false;
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(3000)) return false;
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    if (!sheet || sheet.getLastRow() < 2) return false;
+
+    const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+    const normAlias = normalizeText_(alias);
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim() !== id) continue;
+      const name = String(vals[i][1] || '').trim();
+      const existingRaw = String(vals[i][3] || '').trim();
+      const list = existingRaw ? existingRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+      if (normalizeText_(name) === normAlias) return false;
+      if (list.some(function (a) { return normalizeText_(a) === normAlias; })) return false;
+      list.push(alias);
+      sheet.getRange(i + 2, 4).setValue(list.join(','));
+      return true;
     }
-    return item;
-  });
-  if (!found) {
-    next.unshift(recipe);
+    return false;
+  } finally {
+    lock.releaseLock();
   }
-  saveIndexCache_(rootFolder, next);
 }
 
-function removeIndexCacheItem_(rootFolder, id) {
-  const list = loadAllRecipes_(rootFolder, false);
-  const next = list.filter(function (item) {
-    return item && item.id !== id;
+/**
+ * 文字列正規化（ひらがな・カタカナ揺れは残しつつ空白・記号・カッコ注記を整理）
+ */
+function normalizeText_(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/[・、,／/!！?？「」『』【】]/g, '')
+    .trim();
+}
+
+/**
+ * 食材マスタ全件を取得
+ */
+function getMasterItems_() {
+  const ss = getOrCreateSpreadsheet_();
+  ensureMasterAndInventoryInitialized_(ss);
+  const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  const values = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+  const items = [];
+  for (let i = 0; i < values.length; i++) {
+    const id = String(values[i][0] || '').trim();
+    const name = String(values[i][1] || '').trim();
+    if (!id || !name) continue;
+    const category = String(values[i][2] || 'その他').trim();
+    const aliasesRaw = String(values[i][3] || '').trim();
+    const aliases = aliasesRaw
+      ? aliasesRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+      : [];
+    items.push({
+      id: id,
+      name: name,
+      category: category,
+      aliases: aliases,
+      keywords: [name].concat(aliases),
+      isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1
+    });
+  }
+  return items;
+}
+
+/**
+ * 冷蔵庫在庫マップを取得 ({ [ingredientId]: { status, updatedAt, rowIndex } })
+ */
+function getInventoryMap_() {
+  const ss = getOrCreateSpreadsheet_();
+  ensureMasterAndInventoryInitialized_(ss);
+  const sheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+  const lastRow = sheet.getLastRow();
+  const map = {};
+  if (lastRow < 2) return map;
+
+  const values = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  for (let i = 0; i < values.length; i++) {
+    const id = String(values[i][0] || '').trim();
+    if (!id) continue;
+    const rawStatus = String(values[i][1] || STOCK_STATUS.OUT_OF_STOCK).trim();
+    const status = (rawStatus === STOCK_STATUS.IN_STOCK) ? STOCK_STATUS.IN_STOCK : STOCK_STATUS.OUT_OF_STOCK;
+    const updatedAt = values[i][2] ? formatCellDateIso_(values[i][2]) : '';
+    map[id] = {
+      status: status,
+      updatedAt: updatedAt,
+      rowIndex: i + 2
+    };
+  }
+  return map;
+}
+
+function formatCellDateIso_(val) {
+  if (val instanceof Date) {
+    return val.toISOString();
+  }
+  const s = String(val || '').trim();
+  if (!s) return '';
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? s : d.toISOString();
+}
+
+/**
+ * マスタと在庫を結合した一覧を取得
+ */
+function getInventoryJoined_() {
+  const masterItems = getMasterItems_();
+  const invMap = getInventoryMap_();
+  return masterItems.map(function (item) {
+    const inv = invMap[item.id] || { status: STOCK_STATUS.OUT_OF_STOCK, updatedAt: '' };
+    return {
+      id: item.id,
+      name: item.name,
+      category: item.category,
+      aliases: item.aliases,
+      isPerishable: item.isPerishable,
+      status: inv.status,
+      inStock: inv.status === STOCK_STATUS.IN_STOCK,
+      updatedAt: inv.updatedAt
+    };
   });
-  saveIndexCache_(rootFolder, next);
 }
 
-// ============================================================
-// 人間＆Geminiスキル用 Googleドキュメント生成・最新同期
-// ============================================================
+/**
+ * テキスト（ToDoタスク名・レシピ材料名等）を定番食材マスタと照合
+ * 1. 完全一致を最優先
+ * 2. 部分一致は長いキーワード優先（誤爆防止）
+ */
+function matchIngredientByText_(text, masterItems) {
+  const normalized = normalizeText_(text);
+  if (!normalized) return null;
 
-function createOrUpdateHumanDoc_(recipeFolder, recipe) {
-  const docTitle = sanitizeDriveName_(recipe.title);
-  let doc = null;
-  let docId = recipe.humanDocId || '';
+  const list = masterItems || getMasterItems_();
 
-  if (docId) {
+  // 1. 完全一致
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    for (let j = 0; j < item.keywords.length; j++) {
+      if (normalizeText_(item.keywords[j]) === normalized) {
+        return item;
+      }
+    }
+  }
+
+  // 2. 部分一致（キーワード長降順）
+  let bestMatch = null;
+  let bestLen = 0;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    for (let j = 0; j < item.keywords.length; j++) {
+      const kw = normalizeText_(item.keywords[j]);
+      if (!kw || kw.length < 2) continue;
+      if (normalized.indexOf(kw) !== -1 && kw.length > bestLen) {
+        bestMatch = item;
+        bestLen = kw.length;
+      }
+    }
+  }
+  return bestMatch;
+}
+
+/**
+ * 単一または複数の在庫ステータスを更新
+ * @param {Array<{ingredientId?: string, name?: string, status: string}>} updates
+ * @param {string=} overrideUpdatedAt 任意で更新日時を指定（ToDo完了時刻の引き継ぎ等）
+ */
+function bulkSetStockStatus_(updates, overrideUpdatedAt) {
+  if (!Array.isArray(updates) || updates.length === 0) {
+    return { updated: [], skipped: [] };
+  }
+
+  const lock = LockService.getScriptLock();
+  let hasLock = false;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (lock.tryLock(2500)) {
+      hasLock = true;
+      break;
+    }
+    Utilities.sleep(300);
+  }
+  if (!hasLock) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    let masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    let invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+    if (!masterSheet || !invSheet || masterSheet.getLastRow() === 0 || invSheet.getLastRow() === 0) {
+      ensureMasterAndInventoryInitialized_(ss);
+      masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+      invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+    }
+    const mLast = masterSheet.getLastRow();
+    const masterItems = [];
+    const byId = {};
+    if (mLast >= 2) {
+      const mValues = masterSheet.getRange(2, 1, mLast - 1, 4).getValues();
+      for (let i = 0; i < mValues.length; i++) {
+        const id = String(mValues[i][0] || '').trim();
+        const name = String(mValues[i][1] || '').trim();
+        if (!id || !name) continue;
+        const category = String(mValues[i][2] || 'その他').trim();
+        const aliasesRaw = String(mValues[i][3] || '').trim();
+        const aliases = aliasesRaw
+          ? aliasesRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+          : [];
+        const obj = {
+          id: id,
+          name: name,
+          category: category,
+          aliases: aliases,
+          keywords: [name].concat(aliases),
+          isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1
+        };
+        masterItems.push(obj);
+        byId[id] = obj;
+      }
+    }
+
+    const iLast = invSheet.getLastRow();
+    const invRows = iLast >= 2 ? invSheet.getRange(2, 1, iLast - 1, 3).getValues() : [];
+    const rowIdxById = {};
+    for (let i = 0; i < invRows.length; i++) {
+      const rid = String(invRows[i][0] || '').trim();
+      if (rid) rowIdxById[rid] = i;
+    }
+
+    const now = overrideUpdatedAt || nowIso_();
+    const updated = [];
+    const skipped = [];
+    let dirty = false;
+
+    updates.forEach(function (u) {
+      if (!u) return;
+      let target = null;
+      if (u.ingredientId && byId[String(u.ingredientId).trim()]) {
+        target = byId[String(u.ingredientId).trim()];
+      } else if (u.name) {
+        target = matchIngredientByText_(u.name, masterItems);
+      }
+
+      if (!target) {
+        skipped.push({ input: u.ingredientId || u.name || '', reason: 'not_in_master' });
+        return;
+      }
+
+      const rawStatus = String(u.status || '').trim();
+      const nextStatus = (rawStatus === STOCK_STATUS.IN_STOCK || rawStatus === 'in' || u.inStock === true)
+        ? STOCK_STATUS.IN_STOCK
+        : STOCK_STATUS.OUT_OF_STOCK;
+
+      const updatedAt = u.updatedAt || now;
+      const idx = rowIdxById[target.id];
+      let prevStatus = STOCK_STATUS.OUT_OF_STOCK;
+
+      if (idx !== undefined) {
+        prevStatus = String(invRows[idx][1] || STOCK_STATUS.OUT_OF_STOCK).trim();
+        invRows[idx][1] = nextStatus;
+        invRows[idx][2] = updatedAt;
+      } else {
+        rowIdxById[target.id] = invRows.length;
+        invRows.push([target.id, nextStatus, updatedAt]);
+      }
+      dirty = true;
+
+      updated.push({
+        ingredientId: target.id,
+        name: target.name,
+        category: target.category,
+        prevStatus: prevStatus,
+        status: nextStatus,
+        inStock: nextStatus === STOCK_STATUS.IN_STOCK,
+        updatedAt: updatedAt
+      });
+    });
+
+    if (dirty && invRows.length > 0) {
+      invSheet.getRange(2, 1, invRows.length, 3).setValues(invRows);
+    }
+
+    return { updated: updated, skipped: skipped };
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+}
+
+/**
+ * レシピ拡張シート（お気に入り・★評価・編集上書き・アプリ新規登録レシピを2人で共有保存）
+ * ※既存の「レシピ集」Googleドライブフォルダには一切書き込まない安全設計
+ */
+function ensureRecipeExtSheet_(ss) {
+  const spreadsheet = ss || getOrCreateSpreadsheet_();
+  let sheet = spreadsheet.getSheetByName(SHEET_NAMES.RECIPE_EXT);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(SHEET_NAMES.RECIPE_EXT);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['レシピID', '種別', 'データJSON', '最終更新日時']);
+    sheet.getRange(1, 1, 1, 4).setFontWeight('bold').setBackground('#FEF3C7');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function getRecipeExtensions_() {
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEET_NAMES.RECIPE_EXT);
+  if (!sheet || sheet.getLastRow() <= 1) {
+    return { overrides: {}, customRecipes: [] };
+  }
+  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+  const overrides = {};
+  const customRecipes = [];
+  values.forEach(function (row) {
+    const id = String(row[0] || '').trim();
+    const kind = String(row[1] || '').trim();
+    const raw = String(row[2] || '').trim();
+    if (!id || !raw) return;
     try {
-      const f = DriveApp.getFileById(docId);
-      if (!f.isTrashed()) {
-        doc = DocumentApp.openById(docId);
-        if (f.getName() !== docTitle) {
-          f.setName(docTitle);
-        }
+      const parsed = JSON.parse(raw);
+      if (kind === 'custom') {
+        parsed.id = parsed.id || id;
+        customRecipes.push(parsed);
+      } else {
+        overrides[id] = parsed;
       }
     } catch (err) {
-      Logger.log('既存Googleドキュメントを開けないため新規作成します: ' + err.message);
-      doc = null;
+      // ignore broken json row
+    }
+  });
+  return { overrides: overrides, customRecipes: customRecipes };
+}
+
+function upsertRecipeExtension_(recipeId, kind, dataObj) {
+  const id = String(recipeId || '').trim();
+  if (!id) throw new Error('recipeId が必要です。');
+  const k = (kind === 'custom') ? 'custom' : 'override';
+  const payloadJson = JSON.stringify(dataObj || {});
+  const now = nowIso_();
+
+  const lock = LockService.getScriptLock();
+  const hasLock = lock.tryLock(5000);
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ensureRecipeExtSheet_(ss);
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) {
+        if (String(ids[i][0] || '').trim() === id) {
+          sheet.getRange(i + 2, 1, 1, 4).setValues([[id, k, payloadJson, now]]);
+          return { recipeId: id, kind: k, updatedAt: now };
+        }
+      }
+    }
+    sheet.appendRow([id, k, payloadJson, now]);
+    return { recipeId: id, kind: k, updatedAt: now };
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+}
+
+
+/**
+ * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
+ * ファイル: TasksService.gs
+ * 役割: Google ToDoリスト（Tasks API v1）との双方向同期
+ */
+
+/**
+ * 対象のGoogle ToDoリストを取得（テスト時は未存在なら自動作成）
+ * 本番切り替え時はスクリプトプロパティ TASK_LIST_ID または TASK_LIST_TITLE を変更するだけ
+ */
+function getOrCreateTaskList_() {
+  const props = PropertiesService.getScriptProperties();
+  const cfg = getConfig_();
+
+  if (cfg.taskListId) {
+    try {
+      const existing = Tasks.Tasklists.get(cfg.taskListId);
+      if (existing && existing.id) {
+        return existing;
+      }
+    } catch (err) {
+      Logger.log('指定TASK_LIST_IDを取得できないため名前で検索します: ' + err.message);
     }
   }
 
-  if (!doc) {
-    doc = DocumentApp.create(docTitle);
-    docId = doc.getId();
-    const docFile = DriveApp.getFileById(docId);
-    docFile.moveTo(recipeFolder);
-  }
-
-  const body = doc.getBody();
-  body.clear();
-
-  // 1. タイトル見出し
-  const firstPara = body.getChild(0).asParagraph();
-  firstPara.setText((recipe.emoji ? recipe.emoji + ' ' : '') + recipe.title);
-  firstPara.setHeading(DocumentApp.ParagraphHeading.HEADING1);
-
-  // 2. メタ情報（Geminiスキルが好み・評価・定番度をすぐ読み取れる形式）
-  const stars = '★'.repeat(recipe.rating || 5) + '☆'.repeat(5 - (recipe.rating || 5));
-  const favText = recipe.isFavorite ? ' ｜ ❤️ お気に入り（家族の定番）' : '';
-  const tagsText = (recipe.tags && recipe.tags.length > 0)
-    ? recipe.tags.map(function (t) { return '#' + t; }).join(' ')
-    : 'なし';
-
-  const metaLines = [
-    'カテゴリ: ' + recipe.category + ' ｜ 調理時間: ' + recipe.cookTime + ' ｜ 人数: ' + recipe.servings,
-    '評価: ' + stars + ' (' + (recipe.rating || 5) + '/5)' + favText,
-    'タグ: ' + tagsText,
-    '出典: ' + (recipe.source || 'Gemini') + ' ｜ 保存日: ' + (recipe.savedAt || '')
-  ];
-  const metaPara = body.appendParagraph(metaLines.join('\n'));
-  metaPara.setSpacingAfter(8);
-
-  // 3. 感想・メモ（好み学習の最重要情報）
-  const memoHead = body.appendParagraph('📝 感想・改善メモ');
-  memoHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
-  const memoPara = body.appendParagraph(recipe.memo || '（感想・メモはまだ未記入です）');
-  memoPara.setSpacingAfter(8);
-
-  // 4. 材料テーブル
-  const ingHead = body.appendParagraph('🧺 材料（' + (recipe.servings || '2人分') + '）');
-  ingHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
-
-  const ings = Array.isArray(recipe.ingredients) ? recipe.ingredients : [];
-  if (ings.length > 0) {
-    const rows = [['材料', '分量']];
-    ings.forEach(function (ing) {
-      rows.push([String((ing && ing.name) || ''), String((ing && ing.amount) || '適量')]);
-    });
-    const table = body.appendTable(rows);
-    table.setBorderColor('#E7E5E4');
-    const headerRow = table.getRow(0);
-    for (let c = 0; c < headerRow.getNumCells(); c++) {
-      const cell = headerRow.getCell(c);
-      cell.setBackgroundColor('#FFF7ED');
-      cell.editAsText().setBold(true);
+  const resp = Tasks.Tasklists.list({ maxResults: 100 });
+  const lists = (resp && resp.items) ? resp.items : [];
+  for (let i = 0; i < lists.length; i++) {
+    if (String(lists[i].title || '').trim() === cfg.taskListTitle) {
+      props.setProperty(PROP_KEYS.TASK_LIST_ID, lists[i].id);
+      return lists[i];
     }
-  } else {
-    body.appendParagraph('（材料は未登録です）');
   }
 
-  // 5. 作り方
-  const stepHead = body.appendParagraph('🔥 作り方');
-  stepHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+  const created = Tasks.Tasklists.insert({ title: cfg.taskListTitle });
+  props.setProperty(PROP_KEYS.TASK_LIST_ID, created.id);
+  return created;
+}
 
-  const steps = Array.isArray(recipe.steps) ? recipe.steps : [];
-  if (steps.length > 0) {
-    steps.forEach(function (st) {
-      const item = body.appendListItem(String(st));
-      item.setGlyphType(DocumentApp.GlyphType.NUMBER);
+const PAIRCAL_SHOPPING_TAG = '[PAIRCAL_SHOPPING:1]';
+
+/**
+ * 照合用にタスクタイトル末尾の「買う」などを軽く除去する
+ */
+function stripTaskActionSuffix_(rawTitle) {
+  return String(rawTitle || '')
+    .trim()
+    .replace(/[\s　]*(?:を)?(?:買う|かう|購入|買ってきて|買った|かった|購入済み)$/i, '')
+    .trim();
+}
+
+/**
+ * ペアカレ同期用のタスクタイトル（スッキリ品目名のみ。ペアカレはメモの[PAIRCAL_SHOPPING:1]で認識）
+ */
+function formatShoppingTaskTitle_(rawTitle) {
+  const base = stripTaskActionSuffix_(rawTitle);
+  return base || String(rawTitle || '').trim();
+}
+
+/**
+ * ペアカレ認識タグ（[PAIRCAL_SHOPPING:1]）をメモに付与する
+ */
+function buildShoppingTaskNotes_(rawNotes) {
+  const n = String(rawNotes || '').trim();
+  if (n.indexOf(PAIRCAL_SHOPPING_TAG) !== -1) return n;
+  return n ? (n + '\n' + PAIRCAL_SHOPPING_TAG) : PAIRCAL_SHOPPING_TAG;
+}
+
+/**
+ * ToDoタスク一覧を取得し、定番食材マスタと照合した情報を付与して返す
+ */
+function listTasks_(includeCompleted, masterItems) {
+  const taskList = getOrCreateTaskList_();
+  const masters = masterItems || getMasterItems_();
+
+  const rawItems = [];
+  let pageToken = null;
+  for (let page = 0; page < 5; page++) {
+    const reqOpts = {
+      showCompleted: Boolean(includeCompleted),
+      showHidden: Boolean(includeCompleted),
+      maxResults: 100
+    };
+    if (pageToken) reqOpts.pageToken = pageToken;
+    const resp = Tasks.Tasks.list(taskList.id, reqOpts);
+    if (resp && Array.isArray(resp.items)) {
+      resp.items.forEach(function (it) { rawItems.push(it); });
+    }
+    pageToken = (resp && resp.nextPageToken) ? resp.nextPageToken : null;
+    if (!pageToken) break;
+  }
+  const items = rawItems
+    .filter(function (t) { return t && t.title && !t.deleted; })
+    .map(function (t) {
+      const cleanTitle = stripTaskActionSuffix_(t.title);
+      const matched = matchIngredientByText_(cleanTitle, masters) || matchIngredientByText_(t.title, masters);
+      return {
+        id: t.id,
+        title: String(t.title || '').trim(),
+        notes: String(t.notes || '').trim(),
+        status: t.status || 'needsAction',
+        completed: t.status === 'completed',
+        completedAt: t.completed || '',
+        updatedAt: t.updated || '',
+        ingredientId: matched ? matched.id : null,
+        standardName: matched ? matched.name : null,
+        category: matched ? matched.category : null
+      };
     });
-  } else {
-    body.appendParagraph('（作り方は未登録です）');
-  }
-
-  doc.saveAndClose();
 
   return {
-    humanDocId: docId,
-    humanDocUrl: 'https://docs.google.com/document/d/' + docId + '/edit'
+    taskListId: taskList.id,
+    taskListTitle: taskList.title,
+    items: items
   };
 }
 
-// ============================================================
-// 画像ヘルパー（共有権限変更不要・GAS認証経由でプライベート安全配信）
-// ============================================================
+/**
+ * 重複チェック付きでToDoリストへ買い物項目を追加（「〇〇買う」＋ペアカレ認識タグ付き）
+ */
+function addTaskIfNotExists_(title, notes) {
+  const cleanInput = stripTaskActionSuffix_(title);
+  if (!cleanInput) {
+    throw new Error('追加する商品名が空です。');
+  }
 
-function findFirstImageInFolder_(folder) {
-  const files = folder.getFiles();
-  let newest = null;
-  let newestMs = -1;
-  while (files.hasNext()) {
-    const f = files.next();
-    if (f.isTrashed()) continue;
-    const mime = String(f.getMimeType() || '');
-    const name = String(f.getName() || '').toLowerCase();
-    if (mime.indexOf('image/') === 0 || /\.(jpe?g|png|webp|gif)$/.test(name)) {
-      const ms = f.getDateCreated().getTime();
-      if (ms > newestMs) {
-        newest = f;
-        newestMs = ms;
-      }
+  const masters = getMasterItems_();
+  const matchedInput = matchIngredientByText_(cleanInput, masters);
+  const taskData = listTasks_(false, masters);
+  const normInput = normalizeText_(cleanInput);
+
+  for (let i = 0; i < taskData.items.length; i++) {
+    const existing = taskData.items[i];
+    const sameId = matchedInput && existing.ingredientId && matchedInput.id === existing.ingredientId;
+    const sameTitle = normalizeText_(stripTaskActionSuffix_(existing.title)) === normInput;
+    if (sameId || sameTitle) {
+      return {
+        added: false,
+        duplicate: true,
+        task: existing,
+        taskListTitle: taskData.taskListTitle
+      };
     }
   }
-  return newest;
+
+  const finalTitle = formatShoppingTaskTitle_(matchedInput ? matchedInput.name : cleanInput);
+  const finalNotes = buildShoppingTaskNotes_(notes);
+
+  const inserted = Tasks.Tasks.insert(
+    {
+      title: finalTitle,
+      notes: finalNotes
+    },
+    taskData.taskListId
+  );
+
+  return {
+    added: true,
+    duplicate: false,
+    taskListTitle: taskData.taskListTitle,
+    task: {
+      id: inserted.id,
+      title: inserted.title,
+      notes: inserted.notes || '',
+      status: inserted.status || 'needsAction',
+      completed: false,
+      ingredientId: matchedInput ? matchedInput.id : null,
+      standardName: matchedInput ? matchedInput.name : null,
+      category: matchedInput ? matchedInput.category : null
+    }
+  };
+}
+
+/**
+ * タスクを削除する（「もう買わない」操作用）
+ */
+function deleteTask_(taskId) {
+  if (!taskId) throw new Error('taskId が必要です。');
+  const taskList = getOrCreateTaskList_();
+  Tasks.Tasks.remove(taskList.id, taskId);
+  return { deleted: true, taskId: taskId };
+}
+
+/**
+ * 複数食材を重複チェック付きでToDoリストへ一括追加
+ */
+function addMultipleTasksIfNotExists_(titles, notes) {
+  const results = [];
+  if (!Array.isArray(titles)) return results;
+  titles.forEach(function (t) {
+    const name = String(t || '').trim();
+    if (!name) return;
+    results.push(addTaskIfNotExists_(name, notes || ''));
+  });
+  return results;
+}
+
+/**
+ * 指定タスクを完了にし、定番食材なら冷蔵庫在庫を自動で「あり」にする
+ */
+function completeTaskAndSyncStock_(taskId, fallbackTitle) {
+  const taskList = getOrCreateTaskList_();
+  let title = String(fallbackTitle || '').trim();
+  let completedAt = nowIso_();
+
+  if (taskId) {
+    const current = Tasks.Tasks.get(taskList.id, taskId);
+    title = String((current && current.title) || title).trim();
+    const patched = Tasks.Tasks.patch(
+      {
+        status: 'completed',
+        completed: completedAt
+      },
+      taskList.id,
+      taskId
+    );
+    completedAt = (patched && patched.completed) ? patched.completed : completedAt;
+  }
+
+  const matched = matchIngredientByText_(stripTaskActionSuffix_(title)) || matchIngredientByText_(title);
+  let stockResult = null;
+  if (matched) {
+    stockResult = bulkSetStockStatus_(
+      [{ ingredientId: matched.id, status: STOCK_STATUS.IN_STOCK, updatedAt: completedAt }],
+      completedAt
+    );
+  }
+
+  return {
+    taskId: taskId || null,
+    title: title,
+    completed: true,
+    completedAt: completedAt,
+    matchedIngredient: matched ? { id: matched.id, name: matched.name, category: matched.category } : null,
+    stockUpdated: stockResult ? stockResult.updated : []
+  };
+}
+
+/**
+ * 複数タスクを1回のAPI呼び出しで一括完了＋冷蔵庫「あり」一括反映（連続チェック高速化＆取りこぼし防止）
+ */
+function bulkCompleteTasksAndSyncStock_(items) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) {
+    return { completedCount: 0, stockUpdated: [] };
+  }
+  const taskList = getOrCreateTaskList_();
+  const masters = getMasterItems_();
+  const now = nowIso_();
+  const stockUpdates = [];
+  const completedIds = [];
+
+  list.forEach(function (entry) {
+    const taskId = String((entry && entry.taskId) || '').trim();
+    let title = String((entry && entry.title) || '').trim();
+    if (taskId) {
+      try {
+        const patched = Tasks.Tasks.patch(
+          { status: 'completed', completed: now },
+          taskList.id,
+          taskId
+        );
+        if (!title && patched && patched.title) title = patched.title;
+        completedIds.push(taskId);
+      } catch (err) {
+        Logger.log('一括完了スキップ (' + taskId + '): ' + err.message);
+      }
+    }
+    if (title) {
+      const matched = matchIngredientByText_(stripTaskActionSuffix_(title), masters) || matchIngredientByText_(title, masters);
+      if (matched) {
+        stockUpdates.push({
+          ingredientId: matched.id,
+          status: STOCK_STATUS.IN_STOCK,
+          updatedAt: now
+        });
+      }
+    }
+  });
+
+  const stockResult = stockUpdates.length > 0 ? bulkSetStockStatus_(stockUpdates, now) : { updated: [] };
+  return {
+    completedCount: completedIds.length,
+    completedIds: completedIds,
+    stockUpdated: stockResult.updated
+  };
+}
+
+/**
+ * 完了済みタスクを未完了に戻す（誤タップ取り消し用）
+ */
+function reopenTask_(taskId) {
+  if (!taskId) throw new Error('taskId が必要です。');
+  const taskList = getOrCreateTaskList_();
+  const patched = Tasks.Tasks.patch(
+    {
+      status: 'needsAction',
+      completed: null
+    },
+    taskList.id,
+    taskId
+  );
+  return {
+    taskId: patched.id,
+    title: patched.title,
+    completed: false,
+    status: patched.status
+  };
+}
+
+/**
+ * 完了済みToDoタスクを走査し、冷蔵庫在庫を自動で「あり」へ同期する
+ *
+ * 【機能】
+ * 1. マスタ一致タスク → 在庫「あり」更新（買い足し時も最終更新日時を最新化）
+ * 2. マスタ未一致タスク → GEMINI_API_KEY がある場合、まとめて1回AI判定し
+ *    ・日用品/総菜/菓子/飲料は自動除外
+ *    ・食材/調味料は自動マスタ作成（または既存マスタへ表記ゆれ学習）＋在庫「あり」登録
+ */
+function syncCompletedTasksToInventory_() {
+  const props = PropertiesService.getScriptProperties();
+  const cfg = getConfig_();
+  const lastSyncMs = cfg.lastTaskSyncAt ? Date.parse(cfg.lastTaskSyncAt) : 0;
+
+  const masters = getMasterItems_();
+  const invMap = getInventoryMap_();
+  const taskData = listTasks_(true, masters);
+
+  const syncStartedAt = nowIso_();
+  const updatesById = {};
+  const unknownCompleted = [];
+
+  taskData.items.forEach(function (t) {
+    if (!t.completed) return;
+    const completedMs = t.completedAt ? Date.parse(t.completedAt) : 0;
+    if (!completedMs || isNaN(completedMs)) return;
+
+    // 前回同期より前の完了タスクはスキップ（永続再同期防止）
+    if (lastSyncMs && completedMs <= lastSyncMs) return;
+
+    if (t.ingredientId) {
+      const inv = invMap[t.ingredientId];
+      const invUpdatedMs = (inv && inv.updatedAt) ? Date.parse(inv.updatedAt) : 0;
+      if (invUpdatedMs && completedMs <= invUpdatedMs) return;
+
+      const prev = updatesById[t.ingredientId];
+      if (!prev || completedMs > Date.parse(prev.updatedAt)) {
+        updatesById[t.ingredientId] = {
+          ingredientId: t.ingredientId,
+          status: STOCK_STATUS.IN_STOCK,
+          updatedAt: t.completedAt
+        };
+      }
+    } else {
+      const clean = stripTaskActionSuffix_(t.title);
+      if (clean) {
+        unknownCompleted.push({ cleanTitle: clean, completedAt: t.completedAt });
+      }
+    }
+  });
+
+  // マスタ未一致の完了タスクを AI でまとめて1回判定（自動マスタ育成＆表記ゆれ学習）
+  const autoCreated = [];
+  if (unknownCompleted.length > 0 && hasGeminiApiKey_()) {
+    try {
+      const uniqueTitles = [];
+      const completedAtByTitle = {};
+      unknownCompleted.forEach(function (u) {
+        if (!completedAtByTitle[u.cleanTitle]) {
+          uniqueTitles.push(u.cleanTitle);
+          completedAtByTitle[u.cleanTitle] = u.completedAt;
+        }
+      });
+
+      const judged = classifyCompletedTasksWithGemini_(uniqueTitles, masters);
+      const byId = {};
+      masters.forEach(function (m) { byId[m.id] = m; });
+
+      judged.forEach(function (res) {
+        if (!res || !res.isFoodOrSeasoning) return;
+        const ts = completedAtByTitle[res.rawTitle] || syncStartedAt;
+        if (res.existingId && byId[res.existingId]) {
+          // 既存マスタの表記ゆれとして学習＆在庫「あり」
+          appendAliasIfNeeded_(res.existingId, res.rawTitle);
+          updatesById[res.existingId] = {
+            ingredientId: res.existingId,
+            status: STOCK_STATUS.IN_STOCK,
+            updatedAt: ts
+          };
+        } else if (res.standardName) {
+          const alias = (normalizeText_(res.rawTitle) !== normalizeText_(res.standardName)) ? res.rawTitle : '';
+          const addedRes = addMasterItem_(res.standardName, res.category || '野菜・きのこ', alias, true);
+          if (addedRes && addedRes.item) {
+            autoCreated.push(addedRes.item.name);
+            if (!addedRes.added) {
+              updatesById[addedRes.item.id] = {
+                ingredientId: addedRes.item.id,
+                status: STOCK_STATUS.IN_STOCK,
+                updatedAt: ts
+              };
+            }
+          }
+        }
+      });
+    } catch (err) {
+      Logger.log('完了タスクAI判定スキップ: ' + err.message);
+    }
+  }
+
+  const updates = Object.keys(updatesById).map(function (k) { return updatesById[k]; });
+  const stockResult = updates.length > 0 ? bulkSetStockStatus_(updates) : { updated: [], skipped: [] };
+
+  props.setProperty(PROP_KEYS.LAST_TASK_SYNC_AT, syncStartedAt);
+
+  return {
+    syncedAt: syncStartedAt,
+    previousSyncAt: cfg.lastTaskSyncAt || null,
+    taskListTitle: taskData.taskListTitle,
+    updatedCount: stockResult.updated.length + autoCreated.length,
+    autoCreated: autoCreated,
+    updated: stockResult.updated
+  };
+}
+
+/**
+ * 購入された食材リストに一致する未完了ToDoタスクを自動で完了にする（レシート・音声購入用）
+ */
+function completeMatchingTasks_(ingredientIds, names) {
+  const idSet = {};
+  (ingredientIds || []).forEach(function (id) { if (id) idSet[id] = true; });
+  const nameNormSet = {};
+  (names || []).forEach(function (n) {
+    const k = normalizeText_(stripTaskActionSuffix_(n));
+    if (k) nameNormSet[k] = true;
+  });
+
+  const taskData = listTasks_(false);
+  const completedTitles = [];
+  const now = nowIso_();
+
+  taskData.items.forEach(function (t) {
+    if (t.completed) return;
+    const hitById = t.ingredientId && idSet[t.ingredientId];
+    const hitByName = nameNormSet[normalizeText_(stripTaskActionSuffix_(t.title))];
+    if (hitById || hitByName) {
+      try {
+        Tasks.Tasks.patch({ status: 'completed', completed: now }, taskData.taskListId, t.id);
+        completedTitles.push(t.title);
+      } catch (err) {
+        Logger.log('タスク自動完了スキップ (' + t.title + '): ' + err.message);
+      }
+    }
+  });
+  return completedTitles;
+}
+
+
+/**
+ * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
+ * ファイル: RecipeService.gs
+ * 役割: 既存Googleドライブ「レシピ集」フォルダからの読み取り専用レシピ取得
+ *       （Phase 2で在庫マッチング・ソート表示を本格連携）
+ *
+ * ※既存フォルダ・ファイルへの書き込み・変更は一切行いません。
+ */
+
+const RECIPE_CACHE_KEY = 'fridge_sync_recipes_v2';
+const RECIPE_CACHE_TTL_SEC = 1800; // 30分キャッシュ（20秒 → 約1.4秒へ高速化）
+
+function findFirstImageInFolderSafe_(folder) {
+  try {
+    const files = folder.getFiles();
+    let newest = null;
+    while (files.hasNext()) {
+      const f = files.next();
+      if (f.isTrashed()) continue;
+      const mime = String(f.getMimeType() || '');
+      if (mime.indexOf('image/') === 0) {
+        if (!newest || f.getLastUpdated().getTime() > newest.getLastUpdated().getTime()) {
+          newest = f;
+        }
+      }
+    }
+    return newest;
+  } catch (err) {
+    return null;
+  }
 }
 
 function getPhotoDataUrlById_(rawFileId) {
@@ -734,328 +1292,1097 @@ function getPhotosBatchByIds_(rawIdsCsv) {
   return { status: 'ok', photos: photos };
 }
 
-function saveBase64Image_(folder, recipeId, photoDataUrl) {
-  const match = String(photoDataUrl).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-  if (!match) return null;
+function loadRecipesReadOnly_(forceRefresh) {
+  const cfg = getConfig_();
+  const cache = CacheService.getScriptCache();
 
-  const mimeType = match[1];
-  const base64Data = match[2];
-  const ext = mimeType.indexOf('png') !== -1 ? 'png' : (mimeType.indexOf('webp') !== -1 ? 'webp' : 'jpg');
-  const bytes = Utilities.base64Decode(base64Data);
-  const filename = 'photo_' + recipeId + '_' + Date.now() + '.' + ext;
-  const blob = Utilities.newBlob(bytes, mimeType, filename);
-
-  // 共有フォルダで「権限変更禁止」でもエラーにならないよう setSharing は呼ばず、GAS認証経由で安全に配信する
-  const file = folder.createFile(blob);
-  const fileId = file.getId();
-  return {
-    photoFileId: fileId,
-    photoUrl: 'gas-photo://' + fileId
-  };
-}
-
-function trashAllImagesInFolder_(folder) {
-  if (!folder) return;
-  try {
-    const files = folder.getFiles();
-    while (files.hasNext()) {
-      const f = files.next();
-      if (f.isTrashed()) continue;
-      const mime = String(f.getMimeType() || '');
-      const name = String(f.getName() || '').toLowerCase();
-      if (mime.indexOf('image/') === 0 || /\.(jpe?g|png|webp|gif)$/.test(name)) {
-        try { f.setTrashed(true); } catch (e) {}
+  if (!forceRefresh) {
+    try {
+      const cachedRaw = cache.get(RECIPE_CACHE_KEY);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (parsed && Array.isArray(parsed.recipes)) {
+          parsed.cached = true;
+          return parsed;
+        }
       }
+    } catch (err) {
+      Logger.log('レシピキャッシュ読込スキップ: ' + err.message);
     }
-  } catch (err) {
-    Logger.log('フォルダ内画像一括削除スキップ: ' + err.message);
   }
-}
 
-function trashFileByIdSafe_(fileId) {
-  if (!fileId) return;
+  let rootFolder;
   try {
-    DriveApp.getFileById(fileId).setTrashed(true);
+    rootFolder = DriveApp.getFolderById(cfg.recipeFolderId);
+    if (rootFolder.isTrashed()) {
+      throw new Error('指定された「レシピ集」フォルダがゴミ箱に入っています。');
+    }
   } catch (err) {
-    Logger.log('ファイルゴミ箱移動スキップ (' + fileId + '): ' + err.message);
-  }
-}
-
-// ============================================================
-// レシピ CRUD (save / update / delete)
-// ============================================================
-
-function guessEmoji_(category) {
-  const map = { '主菜': '🍳', '副菜': '🥗', '汁物': '🍲', 'ご飯・麺': '🍜', 'スイーツ': '🍮' };
-  return map[category] || '🍽️';
-}
-
-function normalizeRecipe_(input, existing) {
-  const now = new Date();
-  const dateStr = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy/MM/dd');
-  const base = existing || {};
-
-  const category = VALID_CATEGORIES.indexOf(input.category) !== -1
-    ? input.category
-    : (VALID_CATEGORIES.indexOf(base.category) !== -1 ? base.category : '主菜');
-
-  const ratingNum = Number(input.rating !== undefined ? input.rating : (base.rating || 5));
-  const rating = Math.min(5, Math.max(1, isNaN(ratingNum) ? 5 : Math.round(ratingNum)));
-
-  return {
-    id: input.id || base.id || ('r-' + Date.now() + '-' + Math.floor(Math.random() * 1000)),
-    title: String(input.title || base.title || '無題のレシピ').trim(),
-    category: category,
-    cookTime: String(input.cookTime !== undefined ? input.cookTime : (base.cookTime || '15分')).trim(),
-    servings: String(input.servings !== undefined ? input.servings : (base.servings || '2人分')).trim(),
-    emoji: String(input.emoji || base.emoji || guessEmoji_(category)).trim(),
-    tags: Array.isArray(input.tags) ? input.tags.map(String).filter(Boolean) : (base.tags || []),
-    ingredients: Array.isArray(input.ingredients) ? input.ingredients : (base.ingredients || []),
-    steps: Array.isArray(input.steps) ? input.steps.map(String).filter(Boolean) : (base.steps || []),
-    rating: rating,
-    isFavorite: input.isFavorite !== undefined ? Boolean(input.isFavorite) : Boolean(base.isFavorite),
-    memo: String(input.memo !== undefined ? input.memo : (base.memo || '')).trim(),
-    source: String(input.source !== undefined ? input.source : (base.source || 'Gemini')).trim(),
-    recipeFolderId: input.recipeFolderId !== undefined ? input.recipeFolderId : (base.recipeFolderId || ''),
-    recipeFolderUrl: input.recipeFolderUrl !== undefined ? input.recipeFolderUrl : (base.recipeFolderUrl || ''),
-    humanDocId: input.humanDocId !== undefined ? input.humanDocId : (base.humanDocId || ''),
-    humanDocUrl: input.humanDocUrl !== undefined ? input.humanDocUrl : (base.humanDocUrl || ''),
-    photoUrl: input.photoUrl !== undefined ? input.photoUrl : (base.photoUrl || ''),
-    photoFileId: input.photoFileId !== undefined ? input.photoFileId : (base.photoFileId || ''),
-    photoThumb: input.photoThumb !== undefined ? input.photoThumb : (base.photoThumb || ''),
-    savedAt: input.savedAt || base.savedAt || dateStr
-  };
-}
-
-function writeRecipeJsonToFolder_(recipeFolder, recipe) {
-  const jsonText = JSON.stringify(recipe, null, 2);
-  const existingFile = findFileInFolder_(recipeFolder, RECIPE_JSON_FILENAME);
-  if (existingFile) {
-    existingFile.setContent(jsonText);
-  } else {
-    recipeFolder.createFile(RECIPE_JSON_FILENAME, jsonText, MimeType.PLAIN_TEXT);
-  }
-}
-
-function saveRecipe_(raw) {
-  const rootFolder = getRootFolder_();
-  const recipe = normalizeRecipe_(raw, null);
-
-  // 1. レシピタイトル名の専用フォルダを「レシピ集」配下に作成
-  const recipeFolder = createUniqueRecipeFolder_(rootFolder, recipe.title);
-  recipe.recipeFolderId = recipeFolder.getId();
-  recipe.recipeFolderUrl = recipeFolder.getUrl();
-
-  // 2. 写真添付があればレシピ専用フォルダ内に保存
-  if (raw.photoDataUrl) {
-    const img = saveBase64Image_(recipeFolder, recipe.id, raw.photoDataUrl);
-    if (img) {
-      recipe.photoUrl = img.photoUrl;
-      recipe.photoFileId = img.photoFileId;
-    }
-    if (raw.photoThumb) recipe.photoThumb = String(raw.photoThumb);
+    return {
+      folderId: cfg.recipeFolderId,
+      folderName: '',
+      warning: 'レシピ集フォルダを読み取れませんでした: ' + err.message,
+      recipes: []
+    };
   }
 
-  // 3. 人間＆Geminiスキル用のGoogleドキュメントを作成
-  let docWarning = '';
-  try {
-    const docInfo = createOrUpdateHumanDoc_(recipeFolder, recipe);
-    recipe.humanDocId = docInfo.humanDocId;
-    recipe.humanDocUrl = docInfo.humanDocUrl;
-  } catch (err) {
-    docWarning = 'Googleドキュメント作成スキップ: ' + err.message;
-    Logger.log(docWarning);
-  }
+  const folders = rootFolder.getFolders();
+  const recipes = [];
 
-  // 4. アプリ管理用の recipe.json を同じフォルダへ保存
-  writeRecipeJsonToFolder_(recipeFolder, recipe);
-
-  // 5. 高速一覧インデックスを更新＆変更リビジョン更新
-  upsertIndexCacheItem_(rootFolder, recipe);
-  const rev = bumpDataRev_();
-
-  return {
-    status: 'ok',
-    rev: rev,
-    recipe: recipe,
-    folderUrl: rootFolder.getUrl(),
-    docWarning: docWarning
-  };
-}
-
-function updateRecipe_(raw) {
-  if (!raw || !raw.id) {
-    throw new Error('更新対象のレシピIDが指定されていません。');
-  }
-  const rootFolder = getRootFolder_();
-
-  // キャッシュからヒントとなるフォルダIDを取得
-  const cachedList = loadAllRecipes_(rootFolder, false);
-  const cachedMatch = cachedList.find(function (r) { return r && r.id === raw.id; }) || null;
-  let recipeFolder = findRecipeFolderById_(rootFolder, raw.id, raw.recipeFolderId || (cachedMatch && cachedMatch.recipeFolderId));
-
-  let existing = cachedMatch;
-  if (recipeFolder) {
-    const jsonFile = findFileInFolder_(recipeFolder, RECIPE_JSON_FILENAME);
-    if (jsonFile) {
-      try {
-        existing = JSON.parse(jsonFile.getBlob().getDataAsString('UTF-8'));
-      } catch (err) {
-        // fallback to cachedMatch
-      }
-    }
-  }
-
-  const recipe = normalizeRecipe_(raw, existing);
-
-  if (!recipeFolder) {
-    recipeFolder = createUniqueRecipeFolder_(rootFolder, recipe.title);
-  } else if (existing && existing.title !== recipe.title) {
-    renameFolderUniquely_(rootFolder, recipeFolder, recipe.title);
-  }
-
-  recipe.recipeFolderId = recipeFolder.getId();
-  recipe.recipeFolderUrl = recipeFolder.getUrl();
-
-  // 写真の更新・削除
-  if (raw.photoDataUrl) {
-    const oldPhotoId = existing && existing.photoFileId;
-    const img = saveBase64Image_(recipeFolder, recipe.id, raw.photoDataUrl);
-    if (img) {
-      recipe.photoUrl = img.photoUrl;
-      recipe.photoFileId = img.photoFileId;
-      if (oldPhotoId && oldPhotoId !== img.photoFileId) {
-        trashFileByIdSafe_(oldPhotoId);
-      }
-    }
-    if (raw.photoThumb) recipe.photoThumb = String(raw.photoThumb);
-  } else if (raw.removePhoto === true) {
-    if (existing && existing.photoFileId) {
-      trashFileByIdSafe_(existing.photoFileId);
-    }
-    trashAllImagesInFolder_(recipeFolder);
-    recipe.photoUrl = '';
-    recipe.photoFileId = '';
-    recipe.photoThumb = '';
-  }
-
-  // 人間＆Geminiスキル用のGoogleドキュメントも最新内容へ同期更新
-  let docWarning = '';
-  try {
-    const docInfo = createOrUpdateHumanDoc_(recipeFolder, recipe);
-    recipe.humanDocId = docInfo.humanDocId;
-    recipe.humanDocUrl = docInfo.humanDocUrl;
-  } catch (err) {
-    docWarning = 'Googleドキュメント更新スキップ: ' + err.message;
-    Logger.log(docWarning);
-  }
-
-  writeRecipeJsonToFolder_(recipeFolder, recipe);
-  upsertIndexCacheItem_(rootFolder, recipe);
-  const rev = bumpDataRev_();
-
-  return {
-    status: 'ok',
-    rev: rev,
-    recipe: recipe,
-    folderUrl: rootFolder.getUrl(),
-    docWarning: docWarning
-  };
-}
-
-function deleteRecipe_(id) {
-  if (!id) {
-    throw new Error('削除対象のレシピIDが指定されていません。');
-  }
-  const rootFolder = getRootFolder_();
-  const cachedList = loadAllRecipes_(rootFolder, false);
-  const cachedMatch = cachedList.find(function (r) { return r && r.id === id; }) || null;
-  const recipeFolder = findRecipeFolderById_(rootFolder, id, cachedMatch && cachedMatch.recipeFolderId);
-
-  if (recipeFolder) {
-    recipeFolder.setTrashed(true);
-  }
-  removeIndexCacheItem_(rootFolder, id);
-  const rev = bumpDataRev_();
-
-  return { status: 'ok', rev: rev, deletedId: id };
-}
-
-// ============================================================
-// 旧フォルダ「おいしかったレシピ帳_データ」からの安全なデータ引き継ぎ
-// ============================================================
-
-function migrateFromLegacyFolder_(rootFolder) {
-  const legacyIt = DriveApp.getFoldersByName(LEGACY_DATA_FOLDER_NAME);
-  if (!legacyIt.hasNext()) return 0;
-  const legacyFolder = legacyIt.next();
-  if (legacyFolder.getId() === rootFolder.getId()) return 0;
-
-  // すでにレシピ集配下に存在するレシピIDを収集
-  const existingIds = {};
-  const existingFolders = rootFolder.getFolders();
-  while (existingFolders.hasNext()) {
-    const sub = existingFolders.next();
+  while (folders.hasNext()) {
+    const sub = folders.next();
     if (sub.isTrashed()) continue;
-    const jf = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
-    if (!jf) continue;
-    try {
-      const d = JSON.parse(jf.getBlob().getDataAsString('UTF-8'));
-      if (d && d.id) existingIds[d.id] = true;
-    } catch (err) {
-      // skip
-    }
-  }
-
-  let migrated = 0;
-  const files = legacyFolder.getFiles();
-  while (files.hasNext()) {
-    const file = files.next();
-    const name = file.getName();
-    if (!name.endsWith('.json') || name === INDEX_CACHE_FILENAME || name === '_imported_docs.json') continue;
+    const files = sub.getFilesByName(RECIPE_JSON_FILENAME);
+    if (!files.hasNext()) continue;
 
     try {
-      const legacyData = JSON.parse(file.getBlob().getDataAsString('UTF-8'));
-      if (!legacyData || !legacyData.id || existingIds[legacyData.id]) continue;
-
-      const recipe = normalizeRecipe_(legacyData, null);
-      recipe.recipeFolderId = '';
-      recipe.recipeFolderUrl = '';
-      recipe.humanDocId = '';
-      recipe.humanDocUrl = '';
-
-      const recipeFolder = createUniqueRecipeFolder_(rootFolder, recipe.title);
-      recipe.recipeFolderId = recipeFolder.getId();
-      recipe.recipeFolderUrl = recipeFolder.getUrl();
-
-      try {
-        const docInfo = createOrUpdateHumanDoc_(recipeFolder, recipe);
-        recipe.humanDocId = docInfo.humanDocId;
-        recipe.humanDocUrl = docInfo.humanDocUrl;
-      } catch (docErr) {
-        Logger.log('移行時ドキュメント作成スキップ (' + recipe.title + '): ' + docErr.message);
+      const text = files.next().getBlob().getDataAsString('UTF-8');
+      const data = JSON.parse(text);
+      if (!data || !data.id) continue;
+      let photoFileId = String(data.photoFileId || '').trim();
+      let photoUrl = String(data.photoUrl || '').trim();
+      if (!photoFileId) {
+        const orphanImg = findFirstImageInFolderSafe_(sub);
+        if (orphanImg) {
+          photoFileId = orphanImg.getId();
+          photoUrl = 'gas-photo://' + photoFileId;
+        }
+      } else if (!photoUrl || photoUrl.indexOf('lh3.googleusercontent.com') !== -1) {
+        photoUrl = 'gas-photo://' + photoFileId;
       }
 
-      writeRecipeJsonToFolder_(recipeFolder, recipe);
-      existingIds[recipe.id] = true;
-      migrated++;
+      recipes.push({
+        id: data.id,
+        title: data.title || sub.getName(),
+        emoji: data.emoji || '🍳',
+        category: data.category || '主菜',
+        cookTime: data.cookTime || '',
+        servings: data.servings || '2人分',
+        rating: data.rating || 0,
+        isFavorite: Boolean(data.isFavorite),
+        tags: Array.isArray(data.tags) ? data.tags : [],
+        ingredients: Array.isArray(data.ingredients) ? data.ingredients : [],
+        steps: Array.isArray(data.steps) ? data.steps : [],
+        memo: data.memo || '',
+        source: data.source || '',
+        photoFileId: photoFileId,
+        photoUrl: photoUrl,
+        savedAt: data.savedAt || ''
+      });
     } catch (err) {
-      Logger.log('旧レシピ移行スキップ (' + name + '): ' + err.message);
+      Logger.log('recipe.json 読み取りスキップ (' + sub.getName() + '): ' + err.message);
     }
   }
 
-  if (migrated > 0) {
-    rebuildIndexCache_(rootFolder);
+  recipes.sort(function (a, b) {
+    return String(b.savedAt || '').localeCompare(String(a.savedAt || ''));
+  });
+
+  const payload = {
+    folderId: rootFolder.getId(),
+    folderName: rootFolder.getName(),
+    count: recipes.length,
+    cached: false,
+    recipes: recipes
+  };
+
+  // CacheService の1キー上限（約100KB）未満なら保存
+  try {
+    const serialized = JSON.stringify(payload);
+    if (serialized.length < 95000) {
+      cache.put(RECIPE_CACHE_KEY, serialized, RECIPE_CACHE_TTL_SEC);
+    }
+  } catch (err) {
+    Logger.log('レシピキャッシュ保存スキップ: ' + err.message);
   }
-  return migrated;
+
+  return payload;
+}
+
+
+/**
+ * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ
+ * ファイル: GeminiService.gs
+ * 役割: Gemini API 連携（1日15回ストッパー付き）
+ *   1. ペアカレ完了タスクからの食材・調味料自動判別＆マスタ育成
+ *   2. レシート画像からの定番食材抽出（空マスタ対応・不要品目自動除外）
+ *   3. 音声の自然文コマンド分解（消費・購入・買い物追加を同時処理）
+ *   4. 冷蔵庫×レシピ集の好み学習による「今晩のおすすめ3案（代用提案付き）」
+ */
+
+const GEMINI_MODEL = 'gemini-helium';
+const VALID_MASTER_CATEGORIES = ['肉・魚', '野菜・きのこ', '乳製品・卵', '豆腐・加工品', '主食・乾物', '調味料'];
+
+function hasGeminiApiKey_() {
+  return Boolean(getConfig_().geminiApiKey);
+}
+
+function requireGeminiApiKey_() {
+  const key = getConfig_().geminiApiKey;
+  if (!key) {
+    throw new Error('スクリプトプロパティ GEMINI_API_KEY が未設定です。');
+  }
+  return key;
+}
+
+function getTodayJstKey_() {
+  return Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+}
+
+function getAiUsageStatus_() {
+  const props = PropertiesService.getScriptProperties();
+  const today = getTodayJstKey_();
+  const savedDate = String(props.getProperty('AI_USAGE_DATE') || '');
+  const used = (savedDate === today) ? Number(props.getProperty('AI_USAGE_COUNT') || 0) : 0;
+  return {
+    date: today,
+    used: used,
+    limit: DAILY_AI_LIMIT,
+    remaining: Math.max(0, DAILY_AI_LIMIT - used),
+    enabled: hasGeminiApiKey_()
+  };
+}
+
+/**
+ * 1日15回ストッパー（2人共有でサーバー側一括管理・日本時間0時自動リセット）
+ */
+function consumeAiQuota_() {
+  const lock = LockService.getScriptLock();
+  if (lock.tryLock(3000)) {
+    try {
+      const props = PropertiesService.getScriptProperties();
+      const today = getTodayJstKey_();
+      const savedDate = String(props.getProperty('AI_USAGE_DATE') || '');
+      let count = (savedDate === today) ? Number(props.getProperty('AI_USAGE_COUNT') || 0) : 0;
+      if (count >= DAILY_AI_LIMIT) {
+        throw new Error('本日のAI利用上限（' + DAILY_AI_LIMIT + '回/日）に達しました。明日0時に自動リセットされます。');
+      }
+      count++;
+      props.setProperty('AI_USAGE_DATE', today);
+      props.setProperty('AI_USAGE_COUNT', String(count));
+      return { used: count, limit: DAILY_AI_LIMIT, remaining: Math.max(0, DAILY_AI_LIMIT - count) };
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  // ロック取得できない場合でも安全側で確認のみ
+  const st = getAiUsageStatus_();
+  if (st.used >= DAILY_AI_LIMIT) {
+    throw new Error('本日のAI利用上限（' + DAILY_AI_LIMIT + '回/日）に達しました。');
+  }
+  return st;
+}
+
+function callGeminiJson_(parts, responseSchema, temperature, thinkingLevel) {
+  const apiKey = requireGeminiApiKey_();
+  consumeAiQuota_();
+
+  const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
+    GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(apiKey);
+
+  const payload = {
+    contents: [{ parts: parts }],
+    generationConfig: {
+      temperature: (typeof temperature === 'number') ? temperature : 0.2,
+      responseMimeType: 'application/json',
+      responseSchema: responseSchema,
+      thinkingConfig: {
+        thinkingLevel: thinkingLevel || 'LOW'
+      }
+    }
+  };
+
+  const resp = UrlFetchApp.fetch(endpoint, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+
+  const code = resp.getResponseCode();
+  const text = resp.getContentText('UTF-8');
+  if (code < 200 || code >= 300) {
+    throw new Error('Gemini API エラー (' + code + '): ' + text.slice(0, 260));
+  }
+
+  const json = JSON.parse(text);
+  const partsList = (json &&
+    json.candidates &&
+    json.candidates[0] &&
+    json.candidates[0].content &&
+    json.candidates[0].content.parts) || [];
+
+  let raw = '';
+  for (let i = 0; i < partsList.length; i++) {
+    if (partsList[i] && !partsList[i].thought && partsList[i].text) {
+      raw = partsList[i].text;
+      break;
+    }
+  }
+
+  if (!raw) {
+    throw new Error('Gemini API から空のレスポンスが返りました。');
+  }
+  return JSON.parse(raw);
+}
+
+/**
+ * ① 未登録の完了タスク一覧をまとめて1回で判定（食材・調味料のみ抽出／既存表記ゆれ学習／日用品自動除外）
+ */
+function classifyCompletedTasksWithGemini_(rawTitles, masterItems) {
+  const titles = Array.isArray(rawTitles) ? rawTitles.filter(Boolean).slice(0, 25) : [];
+  if (titles.length === 0) return [];
+
+  const masters = masterItems || getMasterItems_();
+  const masterListText = masters.length > 0
+    ? masters.map(function (m) { return m.id + ':' + m.name; }).join(', ')
+    : '（まだ空です）';
+
+  const promptText = [
+    'あなたは日本の家庭の冷蔵庫管理AIです。',
+    'Google ToDoリストで完了になった以下の買い物項目を1件ずつ判定し、JSONで返してください。',
+    '',
+    '【除外ルール（isFoodOrSeasoning = false にするもの）】',
+    '・日用品（ティッシュ、洗剤、ラップ、ゴミ袋、シャンプー、歯ブラシ、薬、電池など）',
+    '・総菜、弁当、揚げ物、菓子パン、お菓子、スイーツ、アイス',
+    '・飲料、お酒、コーヒー、お茶、水',
+    '・料理と無関係な用事・予定・メモ',
+    '',
+    '【食材・調味料のルール（isFoodOrSeasoning = true にするもの）】',
+    '・冷蔵庫やキッチンで在庫管理する食材・調味料のみ true にする。',
+    '・既存の【食材マスタ】に実質同じ食材があれば existingId にそのIDを入れ、新規なら空文字 "" にする。',
+    '・standardName は量や特売表記を省いた綺麗な標準名（例:「豚こま切れ200g」→「豚こま肉」）。',
+    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の中から選ぶ。',
+    '',
+    '【既存食材マスタ】: ' + masterListText,
+    '【判定対象リスト】: ' + JSON.stringify(titles)
+  ].join('\n');
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      results: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            rawTitle: { type: 'STRING' },
+            isFoodOrSeasoning: { type: 'BOOLEAN' },
+            existingId: { type: 'STRING' },
+            standardName: { type: 'STRING' },
+            category: { type: 'STRING', enum: VALID_MASTER_CATEGORIES }
+          },
+          required: ['rawTitle', 'isFoodOrSeasoning', 'existingId', 'standardName', 'category']
+        }
+      }
+    },
+    required: ['results']
+  };
+
+  const parsed = callGeminiJson_([{ text: promptText }], schema, 0.1, 'MINIMAL');
+  return Array.isArray(parsed.results) ? parsed.results : [];
+}
+
+/**
+ * ② レシート画像から「食材・調味料だけ」を抽出（空マスタ対応・未登録も自動作成対象として返却）
+ */
+function extractReceiptIngredientsWithGemini_(base64Image, mimeType, masterItems) {
+  const cleanBase64 = String(base64Image || '').replace(/^data:[^;]+;base64,/, '').trim();
+  if (!cleanBase64) {
+    throw new Error('レシート画像データが空です。');
+  }
+
+  const masters = masterItems || getMasterItems_();
+  const masterListText = masters.length > 0
+    ? masters.map(function (m) {
+      return m.id + ':' + m.name + (m.aliases.length ? '(' + m.aliases.join('/') + ')' : '');
+    }).join('\n')
+    : '（まだ登録なし：一般的な日本の標準名で抽出してください）';
+
+  const promptText = [
+    'あなたは日本のスーパーのレシートから「冷蔵庫やキッチンで在庫管理する食材・調味料だけ」を抽出するAIです。',
+    '添付されたレシート画像を読み取り、以下の【厳守ルール】に従ってJSONのみ出力してください。',
+    '',
+    '【必ず除外するもの】',
+    '・総菜、弁当、揚げ物、完成品の冷凍食品',
+    '・お菓子、スイーツ、アイス、スナック、菓子パン',
+    '・日用品（洗剤、ティッシュ、ラップ、ゴミ袋、レジ袋など）',
+    '・飲料、お酒、コーヒー、お茶',
+    '・値引き、割引、ポイント、消費税、合計行',
+    '',
+    '【抽出ルール】',
+    '1. 食材・調味料のみを items に出力すること（重複は1件にまとめる）。',
+    '2. 下記の【既存食材マスタ】に一致する食材があれば existingId にそのIDを入れ、マスタにない食材は existingId を空文字 "" にすること。',
+    '3. standardName は量や産地・特売語を除いた一般的な標準名にすること（例:「国産豚こま切れ」→「豚こま肉」）。',
+    '4. category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' のいずれかを選ぶこと。',
+    '',
+    '【既存食材マスタ】',
+    masterListText
+  ].join('\n');
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      storeName: { type: 'STRING' },
+      items: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            existingId: { type: 'STRING' },
+            standardName: { type: 'STRING' },
+            category: { type: 'STRING', enum: VALID_MASTER_CATEGORIES },
+            receiptText: { type: 'STRING' }
+          },
+          required: ['existingId', 'standardName', 'category', 'receiptText']
+        }
+      },
+      excludedCount: { type: 'INTEGER' }
+    },
+    required: ['items', 'excludedCount']
+  };
+
+  const parts = [
+    { text: promptText },
+    {
+      inline_data: {
+        mime_type: mimeType || 'image/jpeg',
+        data: cleanBase64
+      }
+    }
+  ];
+
+  const parsed = callGeminiJson_(parts, schema, 0.1, 'LOW');
+  return {
+    storeName: String(parsed.storeName || '').trim(),
+    items: Array.isArray(parsed.items) ? parsed.items : [],
+    excludedCount: Number(parsed.excludedCount || 0)
+  };
+}
+
+/**
+ * ③ 音声の自然文を「購入（あり＋タスク完了）」「消費（なし＋買い物追加）」「買い物追加のみ」に同時分解
+ */
+function parseNaturalVoiceCommandWithGemini_(transcript, masterItems) {
+  const text = String(transcript || '').trim();
+  if (!text) throw new Error('音声テキストが空です。');
+
+  const masters = masterItems || getMasterItems_();
+  const masterListText = masters.length > 0
+    ? masters.map(function (m) { return m.id + ':' + m.name; }).join(', ')
+    : '（まだ空です）';
+
+  const promptText = [
+    'あなたは日本の家庭の冷蔵庫・買い物アシスタントAIです。',
+    'ユーザーが話した以下の文章から、各食材・日用品に対する意図を分類してJSONで出力してください。',
+    '',
+    '【3つの分類】',
+    '1. purchased：買ってきた・補充した・ある（「豚こま買った」「卵とキャベツある」等）。食材・調味料のみ入れる。',
+    '2. consumed：使い切った・なくなった・切らした（「牛乳なくなった」「卵使い切った」等）。買わないと明言していなければ addToShopping=true。',
+    '3. shoppingOnly：これから買いたい・買い物リストに入れて（「ティッシュ買ってきて」「明日のパン買っといて」等）。日用品もOK。',
+    '',
+    '※発話が「豚こま肉とキャベツと卵」のように食材名の羅列だけの場合は、すべて purchased として扱うこと。',
+    '※既存マスタに一致する食材があれば existingId にIDを入れ、なければ "" にすること。',
+    '※category は ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶこと。',
+    '',
+    '【既存食材マスタ】: ' + masterListText,
+    '【ユーザーの発話】: ' + text
+  ].join('\n');
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      purchased: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            existingId: { type: 'STRING' },
+            name: { type: 'STRING' },
+            category: { type: 'STRING', enum: VALID_MASTER_CATEGORIES }
+          },
+          required: ['existingId', 'name', 'category']
+        }
+      },
+      consumed: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            existingId: { type: 'STRING' },
+            name: { type: 'STRING' },
+            addToShopping: { type: 'BOOLEAN' }
+          },
+          required: ['existingId', 'name', 'addToShopping']
+        }
+      },
+      shoppingOnly: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            name: { type: 'STRING' }
+          },
+          required: ['name']
+        }
+      }
+    },
+    required: ['purchased', 'consumed', 'shoppingOnly']
+  };
+
+  return callGeminiJson_([{ text: promptText }], schema, 0.1, 'MINIMAL');
+}
+
+/**
+ * ⑤ 冷蔵庫在庫 × 既存レシピ集の好み学習から「今晩のおすすめ3案（代用提案付き）」を生成
+ */
+function suggestTonightMenusWithGemini_(inStockNames, recipes, hint) {
+  const names = Array.isArray(inStockNames) ? inStockNames.filter(Boolean) : [];
+  if (names.length === 0) {
+    throw new Error('冷蔵庫に「あり」の食材がまだ登録されていません。');
+  }
+
+  const recipeSummary = (Array.isArray(recipes) ? recipes : []).slice(0, 30).map(function (r) {
+    const ings = (r.ingredients || []).map(function (i) { return (i && i.name) || ''; }).filter(Boolean).slice(0, 6).join('/');
+    return r.title + '(★' + (r.rating || 5) + (r.isFavorite ? '♥' : '') + (r.memo ? ',メモ:' + r.memo.slice(0, 30) : '') + ',材料:' + ings + ')';
+  }).join('\n');
+
+  const promptText = [
+    'あなたは家族専属の時短シェフAIです。',
+    '以下の【いま冷蔵庫にある食材】と【過去のレシピ集（家族の好み）】を踏まえ、今晩のおすすめメニューを3案提案してください。',
+    '',
+    '【ルール】',
+    '1. 3案のうち少なくとも1案は、既存レシピ集の料理をベースに「今の在庫だけで作れる（または手持ち食材で代用できる）」提案を含めること。',
+    '2. 残りも原則【買い足し不要】で15〜20分で作れる実用的なアレンジ案にすること。',
+    '3. 代用食材を使う場合は substituteTip に「例：豚ロースの代わりに豚こま肉でOK」のように分かりやすく書くこと。',
+    '',
+    '【いま冷蔵庫にある食材】: ' + names.join('、'),
+    hint ? ('【希望・条件】: ' + String(hint).trim()) : '',
+    '【過去のレシピ集】:\n' + (recipeSummary || 'なし')
+  ].filter(Boolean).join('\n');
+
+  const schema = {
+    type: 'OBJECT',
+    properties: {
+      suggestions: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            cookTime: { type: 'STRING' },
+            basedOnRecipe: { type: 'STRING' },
+            usedIngredients: { type: 'ARRAY', items: { type: 'STRING' } },
+            substituteTip: { type: 'STRING' },
+            steps: { type: 'ARRAY', items: { type: 'STRING' } },
+            point: { type: 'STRING' }
+          },
+          required: ['title', 'cookTime', 'basedOnRecipe', 'usedIngredients', 'substituteTip', 'steps', 'point']
+        }
+      }
+    },
+    required: ['suggestions']
+  };
+
+  const parsed = callGeminiJson_([{ text: promptText }], schema, 0.55, 'LOW');
+  return {
+    usedStockCount: names.length,
+    suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions.slice(0, 3) : []
+  };
+}
+
+
+/**
+ * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
+ * ファイル: MaintenanceService.gs
+ * 役割: 裏側の自動メンテナンス
+ *   1. Google ToDoリスト完了済みタスクの定期同期（→ 在庫「あり」）
+ *   2. 生鮮カテゴリで7日以上未更新の「あり」食材を自動で「なし」へリセット
+ */
+
+const STALE_RESET_DAYS = 7;
+
+/**
+ * 生鮮カテゴリで指定日数以上更新されていない「あり」食材を「なし」に戻す
+ */
+function resetStalePerishables_(days) {
+  const limitDays = (typeof days === 'number' && days > 0) ? days : STALE_RESET_DAYS;
+  const thresholdMs = Date.now() - limitDays * 24 * 60 * 60 * 1000;
+
+  const joined = getInventoryJoined_();
+  const staleUpdates = [];
+
+  joined.forEach(function (item) {
+    if (!item.inStock || !item.isPerishable) return;
+    const updatedMs = item.updatedAt ? Date.parse(item.updatedAt) : 0;
+    if (!updatedMs || isNaN(updatedMs) || updatedMs <= thresholdMs) {
+      staleUpdates.push({
+        ingredientId: item.id,
+        status: STOCK_STATUS.OUT_OF_STOCK
+      });
+    }
+  });
+
+  const res = staleUpdates.length > 0
+    ? bulkSetStockStatus_(staleUpdates)
+    : { updated: [], skipped: [] };
+
+  return {
+    checkedAt: nowIso_(),
+    limitDays: limitDays,
+    resetCount: res.updated.length,
+    resetItems: res.updated.map(function (u) { return { id: u.ingredientId, name: u.name, category: u.category }; })
+  };
+}
+
+/**
+ * 【定期トリガー用】1時間ごとに実行：完了済みToDoタスクを在庫「あり」に自動反映
+ */
+function runHourlyTaskSync() {
+  const res = syncCompletedTasksToInventory_();
+  Logger.log('[runHourlyTaskSync] updated=' + res.updatedCount + ' / at=' + res.syncedAt);
+  return res;
+}
+
+/**
+ * 【定期トリガー用】毎日早朝に実行：7日間未更新の生鮮食材を自動リセット
+ */
+function runDailyStaleReset() {
+  const res = resetStalePerishables_(STALE_RESET_DAYS);
+  Logger.log('[runDailyStaleReset] reset=' + res.resetCount + ' / at=' + res.checkedAt);
+  return res;
+}
+
+/**
+ * 【初回1回だけ手動実行】自動メンテナンス用の時間主導トリガーを重複なく登録する
+ */
+function installMaintenanceTriggers() {
+  const targets = ['runHourlyTaskSync', 'runDailyStaleReset'];
+  const existing = ScriptApp.getProjectTriggers();
+  existing.forEach(function (t) {
+    if (targets.indexOf(t.getHandlerFunction()) !== -1) {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+
+  ScriptApp.newTrigger('runHourlyTaskSync')
+    .timeBased()
+    .everyHours(1)
+    .create();
+
+  ScriptApp.newTrigger('runDailyStaleReset')
+    .timeBased()
+    .everyDays(1)
+    .atHour(4)
+    .create();
+
+  Logger.log('自動メンテナンストリガーを登録しました: runHourlyTaskSync（1時間毎）, runDailyStaleReset（毎日4時台）');
+}
+
+/**
+ * 手動確認用：メンテナンス2種を今すぐ1回実行してログ出力
+ */
+function runPhase3MaintenanceTest() {
+  const syncRes = runHourlyTaskSync();
+  const resetRes = runDailyStaleReset();
+  Logger.log('=== Phase 3 メンテナンス実行結果 ===');
+  Logger.log(JSON.stringify({ syncRes: syncRes, resetRes: resetRes }, null, 2));
+}
+
+
+/**
+ * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
+ * ファイル: Main.gs
+ * 役割: Webアプリ共通APIルーター（doGet / doPost）および Phase 1 動作確認テスト関数
+ */
+
+// ============================================================
+// Webアプリ エントリポイント
+// ============================================================
+
+function doGet(e) {
+  try {
+    const params = (e && e.parameter) ? e.parameter : {};
+    const action = String(params.action || 'health').trim();
+
+    if (action === 'health') {
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        aiUsage: getAiUsageStatus_(),
+        timestamp: nowIso_()
+      });
+    }
+
+    verifyPasscode_(params.passcode || '');
+
+    if (action === 'bootstrap') {
+      const shouldSync = params.syncTasks === '1' || params.syncTasks === 'true';
+      const syncResult = shouldSync ? syncCompletedTasksToInventory_() : null;
+      const inventory = getInventoryJoined_();
+      const tasks = listTasks_(params.includeCompleted === '1');
+      const recipeExtensions = getRecipeExtensions_();
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        aiUsage: getAiUsageStatus_(),
+        syncResult: syncResult,
+        inventory: inventory,
+        inStockCount: inventory.filter(function (i) { return i.inStock; }).length,
+        tasks: tasks,
+        recipeExtensions: recipeExtensions
+      });
+    }
+
+    if (action === 'inventory') {
+      const inventory = getInventoryJoined_();
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        inventory: inventory,
+        inStockCount: inventory.filter(function (i) { return i.inStock; }).length
+      });
+    }
+
+    if (action === 'tasks') {
+      const includeCompleted = params.includeCompleted === '1' || params.includeCompleted === 'true';
+      const tasks = listTasks_(includeCompleted);
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        tasks: tasks
+      });
+    }
+
+    if (action === 'photo') {
+      return jsonResponse_(getPhotoDataUrlById_(params.id || ''));
+    }
+
+    if (action === 'photos') {
+      return jsonResponse_(getPhotosBatchByIds_(params.ids || ''));
+    }
+
+    if (action === 'recipes') {
+      const force = params.refresh === '1' || params.rebuild === '1';
+      const data = loadRecipesReadOnly_(force);
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        folderId: data.folderId,
+        folderName: data.folderName,
+        count: data.count || 0,
+        cached: Boolean(data.cached),
+        warning: data.warning || null,
+        recipes: data.recipes
+      });
+    }
+
+    throw new Error('未対応の GET action です: ' + action);
+  } catch (err) {
+    return jsonResponse_({ status: 'error', message: err.message || String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(raw);
+    const result = handlePostAction_(body);
+    return jsonResponse_(result);
+  } catch (err) {
+    return jsonResponse_({ status: 'error', message: err.message || String(err) });
+  }
 }
 
 // ============================================================
-// JSONレスポンス生成
+// POST アクションディスパッチャ
 // ============================================================
 
-function jsonResponse_(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
+function handlePostAction_(body) {
+  verifyPasscode_(body.passcode || '');
+  const action = String(body.action || '').trim();
+
+  // 1. 単一在庫更新（「あり→なし」＋ addToTask=true でToDoリスト自動追加）
+  if (action === 'setStock') {
+    const res = bulkSetStockStatus_([
+      {
+        ingredientId: body.ingredientId || '',
+        name: body.name || '',
+        status: body.status
+      }
+    ]);
+
+    let taskResult = null;
+    if (body.addToTask && res.updated.length > 0 && !res.updated[0].inStock) {
+      taskResult = addTaskIfNotExists_(res.updated[0].name, '冷蔵庫から自動追加');
+    }
+
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      updated: res.updated,
+      skipped: res.skipped,
+      taskResult: taskResult
+    };
+  }
+
+  // 2. 一括在庫更新（レシート登録等の土台）
+  if (action === 'bulkSetStock') {
+    const res = bulkSetStockStatus_(body.items || []);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      updatedCount: res.updated.length,
+      updated: res.updated,
+      skipped: res.skipped
+    };
+  }
+
+  // 3. ToDoリストへ項目追加（重複チェック付き）
+  if (action === 'addTask') {
+    const taskRes = addTaskIfNotExists_(body.title || body.name || '', body.notes || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: taskRes
+    };
+  }
+
+  // 4. ToDoタスク完了 → 該当定番食材を自動で「あり」に更新
+  if (action === 'completeTask') {
+    const completeRes = completeTaskAndSyncStock_(body.taskId || '', body.title || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: completeRes
+    };
+  }
+
+  // 4b. 複数ToDoタスクを一括完了 → 冷蔵庫「あり」を一括更新
+  if (action === 'bulkCompleteTasks') {
+    const bulkRes = bulkCompleteTasksAndSyncStock_(body.items || []);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: bulkRes
+    };
+  }
+
+  // 5. 完了済みタスクを未完了に戻す（誤タップ復元用）
+  if (action === 'reopenTask') {
+    const reopenRes = reopenTask_(body.taskId || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: reopenRes
+    };
+  }
+
+  // 5b. タスク削除（「買わない」操作用）
+  if (action === 'deleteTask') {
+    const delRes = deleteTask_(body.taskId || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: delRes
+    };
+  }
+
+  // 6. 完了済みToDoタスクを走査して在庫「あり」を同期（起動時・定期トリガー共用）
+  if (action === 'syncCompletedTasks') {
+    const syncRes = syncCompletedTasksToInventory_();
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: syncRes
+    };
+  }
+
+  // 7. 「作った」実行（使い切った食材を「なし」更新＋ToDo追加を同時実行）
+  if (action === 'recipeDone') {
+    const usedIds = Array.isArray(body.usedIds) ? body.usedIds : [];
+    const extraTaskNames = Array.isArray(body.extraTaskNames) ? body.extraTaskNames : [];
+    const updates = usedIds.map(function (id) {
+      return { ingredientId: id, status: STOCK_STATUS.OUT_OF_STOCK };
+    });
+    const stockRes = updates.length > 0 ? bulkSetStockStatus_(updates) : { updated: [], skipped: [] };
+    let taskResults = [];
+    if (body.addToTask !== false) {
+      const names = stockRes.updated.map(function (u) { return u.name; }).concat(extraTaskNames.filter(Boolean));
+      if (names.length > 0) {
+        taskResults = addMultipleTasksIfNotExists_(names, body.recipeTitle ? 'レシピ「' + body.recipeTitle + '」で消費' : 'レシピ消費で自動追加');
+      }
+    }
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      updated: stockRes.updated,
+      skipped: stockRes.skipped,
+      taskResults: taskResults
+    };
+  }
+
+  // 7b. レシピのお気に入り・★評価・編集・新規登録を共有シートへ保存
+  if (action === 'saveRecipeExtension') {
+    const saved = upsertRecipeExtension_(body.recipeId || '', body.kind || 'override', body.data || {});
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: saved
+    };
+  }
+
+  // 8. レシート画像から食材・調味料を抽出 → 自動マスタ作成＋「あり」更新＋買い物タスク自動完了
+  if (action === 'scanReceipt') {
+    const masters = getMasterItems_();
+    const byId = {};
+    masters.forEach(function (m) { byId[m.id] = m; });
+
+    const extracted = extractReceiptIngredientsWithGemini_(
+      body.imageBase64 || '',
+      body.mimeType || 'image/jpeg',
+      masters
+    );
+
+    // デフォルトで登録前の確認・編集画面用に抽出結果だけ返す（dryRun === false 明示時のみ即時登録）
+    if (body.dryRun !== false) {
+      const previewItems = (extracted.items || [])
+        .filter(function (it) { return it && it.standardName; })
+        .map(function (it) {
+          const matchedMaster = (it.existingId && byId[it.existingId]) ? byId[it.existingId] : null;
+          return {
+            existingId: matchedMaster ? matchedMaster.id : '',
+            name: matchedMaster ? matchedMaster.name : String(it.standardName || '').trim(),
+            category: matchedMaster ? matchedMaster.category : (it.category || '野菜・きのこ'),
+            receiptText: String(it.receiptText || '').trim(),
+            isNew: !matchedMaster
+          };
+        });
+      return {
+        status: 'ok',
+        version: APP_VERSION,
+        dryRun: true,
+        aiUsage: getAiUsageStatus_(),
+        storeName: extracted.storeName,
+        items: previewItems,
+        excludedCount: extracted.excludedCount
+      };
+    }
+
+    return commitReceiptItems_(extracted.items || [], extracted.storeName, extracted.excludedCount);
+  }
+
+  // 8b. レシート確認・編集後の確定登録（ユーザーが選んだ品目だけ登録＋タスク自動完了）
+  if (action === 'confirmReceiptItems') {
+    return commitReceiptItems_(body.items || [], body.storeName || '', Number(body.excludedCount || 0));
+  }
+
+  // 9. 今晩のおすすめ3案（冷蔵庫在庫 × レシピ集の好み学習 ＋ 代用食材提案）
+  if (action === 'suggestTonight' || action === 'arrangeRecipes') {
+    const inStockNames = getInventoryJoined_()
+      .filter(function (i) { return i.inStock; })
+      .map(function (i) { return i.name; });
+    const recipeData = loadRecipesReadOnly_(false);
+    const result = suggestTonightMenusWithGemini_(inStockNames, recipeData.recipes || [], body.hint || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      aiUsage: getAiUsageStatus_(),
+      result: result
+    };
+  }
+
+  // 9b. ③ 音声の自然文コマンド（購入＋消費＋買い物追加を1回で同時処理）
+  if (action === 'voiceCommand') {
+    const masters = getMasterItems_();
+    const byId = {};
+    masters.forEach(function (m) { byId[m.id] = m; });
+
+    const parsed = parseNaturalVoiceCommandWithGemini_(body.transcript || '', masters);
+    const stockUpdates = [];
+    const purchasedIds = [];
+    const purchasedNames = [];
+    const consumedNames = [];
+    const addedTasks = [];
+    const createdNames = [];
+
+    // 1. 購入（あり＋未登録は自動マスタ作成＋タスク自動完了）
+    (parsed.purchased || []).forEach(function (p) {
+      if (!p || !p.name) return;
+      if (p.existingId && byId[p.existingId]) {
+        const m = byId[p.existingId];
+        stockUpdates.push({ ingredientId: m.id, status: STOCK_STATUS.IN_STOCK });
+        purchasedIds.push(m.id);
+        purchasedNames.push(m.name);
+      } else {
+        const added = addMasterItem_(p.name, p.category || '野菜・きのこ', '', true);
+        if (added && added.item) {
+          if (added.added) createdNames.push(added.item.name);
+          else stockUpdates.push({ ingredientId: added.item.id, status: STOCK_STATUS.IN_STOCK });
+          purchasedIds.push(added.item.id);
+          purchasedNames.push(added.item.name);
+        }
+      }
+    });
+
+    // 2. 消費（なし＋買い物リスト追加）
+    (parsed.consumed || []).forEach(function (c) {
+      if (!c || !c.name) return;
+      const target = (c.existingId && byId[c.existingId]) ? byId[c.existingId] : matchIngredientByText_(c.name, masters);
+      if (target) {
+        stockUpdates.push({ ingredientId: target.id, status: STOCK_STATUS.OUT_OF_STOCK });
+        consumedNames.push(target.name);
+        if (c.addToShopping !== false) {
+          const tRes = addTaskIfNotExists_(target.name, '音声消費から自動追加');
+          if (tRes && tRes.added) addedTasks.push(tRes.task.title);
+        }
+      } else if (c.addToShopping !== false) {
+        const tRes = addTaskIfNotExists_(c.name, '音声から追加');
+        if (tRes && tRes.added) addedTasks.push(tRes.task.title);
+      }
+    });
+
+    // 3. 買い物追加のみ
+    (parsed.shoppingOnly || []).forEach(function (s) {
+      if (!s || !s.name) return;
+      const tRes = addTaskIfNotExists_(s.name, '音声から追加');
+      if (tRes && tRes.added) addedTasks.push(tRes.task.title);
+    });
+
+    if (stockUpdates.length > 0) bulkSetStockStatus_(stockUpdates);
+    const completedTasks = purchasedNames.length > 0 ? completeMatchingTasks_(purchasedIds, purchasedNames) : [];
+
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      aiUsage: getAiUsageStatus_(),
+      purchasedNames: purchasedNames,
+      consumedNames: consumedNames,
+      createdNames: createdNames,
+      completedTasks: completedTasks,
+      addedTasks: addedTasks,
+      inventory: getInventoryJoined_(),
+      tasks: listTasks_(true)
+    };
+  }
+
+  // 10. 7日未更新の生鮮食材リセットを手動実行（テスト用）
+  if (action === 'resetStale') {
+    const days = Number(body.days || STALE_RESET_DAYS);
+    const resetRes = resetStalePerishables_(days);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: resetRes
+    };
+  }
+
+  // 11. アプリから新しい定番食材／調味料をマスタへ追加
+  if (action === 'addMasterItem') {
+    const res = addMasterItem_(
+      body.name || '',
+      body.category || '野菜・きのこ',
+      body.aliases || '',
+      body.inStock !== false
+    );
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  throw new Error('未対応の POST action です: ' + action);
+}
+
+/**
+ * レシート確定登録ヘルパー（scanReceipt / confirmReceiptItems 共用）
+ */
+function commitReceiptItems_(rawItems, storeName, excludedCount) {
+  const masters = getMasterItems_();
+  const byId = {};
+  masters.forEach(function (m) { byId[m.id] = m; });
+
+  const updates = [];
+  const matchedItems = [];
+  const createdNames = [];
+  const purchasedIds = [];
+  const purchasedNames = [];
+
+  (Array.isArray(rawItems) ? rawItems : []).forEach(function (item) {
+    if (!item) return;
+    const itemName = String(item.name || item.standardName || '').trim();
+    if (!itemName) return;
+
+    if (item.existingId && byId[item.existingId] && normalizeText_(byId[item.existingId].name) === normalizeText_(itemName)) {
+      const m = byId[item.existingId];
+      updates.push({ ingredientId: m.id, status: STOCK_STATUS.IN_STOCK });
+      matchedItems.push({ ingredientId: m.id, name: m.name, category: m.category, receiptText: item.receiptText || '' });
+      purchasedIds.push(m.id);
+      purchasedNames.push(m.name);
+      if (item.receiptText) appendAliasIfNeeded_(m.id, item.receiptText);
+    } else {
+      const addedRes = addMasterItem_(itemName, item.category || '野菜・きのこ', item.receiptText || '', true);
+      if (addedRes && addedRes.item) {
+        const it = addedRes.item;
+        if (addedRes.added) createdNames.push(it.name);
+        else updates.push({ ingredientId: it.id, status: STOCK_STATUS.IN_STOCK });
+        matchedItems.push({ ingredientId: it.id, name: it.name, category: it.category, receiptText: item.receiptText || '' });
+        purchasedIds.push(it.id);
+        purchasedNames.push(it.name);
+      }
+    }
+  });
+
+  const stockRes = updates.length > 0 ? bulkSetStockStatus_(updates) : { updated: [], skipped: [] };
+  const completedTasks = purchasedNames.length > 0 ? completeMatchingTasks_(purchasedIds, purchasedNames) : [];
+
+  return {
+    status: 'ok',
+    version: APP_VERSION,
+    aiUsage: getAiUsageStatus_(),
+    storeName: storeName || '',
+    matchedItems: matchedItems,
+    createdNames: createdNames,
+    completedTasks: completedTasks,
+    excludedCount: Number(excludedCount || 0),
+    updatedCount: stockRes.updated.length + createdNames.length,
+    inventory: getInventoryJoined_()
+  };
+}
+
+// ============================================================
+// Phase 1 動作確認用スモークテスト（GASエディタから手動実行可）
+// ============================================================
+
+function runPhase1SmokeTest() {
+  Logger.log('--- Step 1: テスト環境初期化 ---');
+  const setup = setupTestEnvironment();
+  Logger.log('マスタ件数: ' + setup.masterCount + ' / ToDoリスト: ' + setup.taskListTitle);
+
+  Logger.log('--- Step 2: 豚こま肉を「あり」→「なし（ToDo自動追加）」 ---');
+  const setIn = bulkSetStockStatus_([{ name: '豚こま', status: STOCK_STATUS.IN_STOCK }]);
+  Logger.log('あり更新: ' + JSON.stringify(setIn.updated));
+
+  const pass = getConfig_().passcode;
+  const setOut = handlePostAction_({
+    passcode: pass,
+    action: 'setStock',
+    name: '豚こま',
+    status: STOCK_STATUS.OUT_OF_STOCK,
+    addToTask: true
+  });
+  Logger.log('なし更新+ToDo追加: ' + JSON.stringify(setOut));
+
+  Logger.log('--- Step 3: 重複追加がスキップされることを確認 ---');
+  const dup = addTaskIfNotExists_('豚バラ肉', '');
+  const dup2 = addTaskIfNotExists_('豚小間', '');
+  Logger.log('豚バラ追加: added=' + dup.added + ' / 豚小間(重複): duplicate=' + dup2.duplicate);
+
+  Logger.log('--- Step 4: ToDo完了 → 在庫「あり」自動反映を確認 ---');
+  const taskId = (setOut.taskResult && setOut.taskResult.task) ? setOut.taskResult.task.id : '';
+  const comp = completeTaskAndSyncStock_(taskId, '豚こま肉');
+  Logger.log('完了同期結果: ' + JSON.stringify(comp));
+
+  Logger.log('=== Phase 1 スモークテスト完了 ===');
 }
