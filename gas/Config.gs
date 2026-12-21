@@ -4,7 +4,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.1.0-prod-helium';
+const APP_VERSION = '6.2.0-prod-helium';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）

@@ -142,6 +142,7 @@ function loadRecipesReadOnly_(forceRefresh) {
         source: data.source || '',
         photoFileId: photoFileId,
         photoUrl: photoUrl,
+        recipeFolderId: sub.getId(),
         savedAt: data.savedAt || ''
       });
     } catch (err) {

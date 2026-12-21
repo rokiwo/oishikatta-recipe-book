@@ -1,6 +1,6 @@
 // ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫（本番 v6.1.0-prod-helium）
-// Model: gemini-helium / 15 calls/day / Drive(Doc+Photo+JSON)保存対応
+// おいしかったレシピ帳 × 冷蔵庫（本番 v6.2.0-prod-helium）
+// Model: gemini-helium / 15 calls/day / 高速Drive保存 + 2人同期整合修正
 // ==========================================================================
 
 /**
@@ -9,7 +9,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.1.0-prod-helium';
+const APP_VERSION = '6.2.0-prod-helium';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -1367,6 +1367,7 @@ function loadRecipesReadOnly_(forceRefresh) {
         source: data.source || '',
         photoFileId: photoFileId,
         photoUrl: photoUrl,
+        recipeFolderId: sub.getId(),
         savedAt: data.savedAt || ''
       });
     } catch (err) {

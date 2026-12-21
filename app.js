@@ -620,8 +620,15 @@
             const idx = state.recipes.findIndex(r => r.id === recipeId);
             if (idx >= 0) {
               state.recipes[idx] = { ...state.recipes[idx], ...resp.recipe };
-              saveCache();
             }
+            // Drive保存が確定したのでローカル一時上書きをクリア（2人目の編集を上書きするバグを防止）
+            if (state.recipeExtensions) {
+              if (state.recipeExtensions.overrides) delete state.recipeExtensions.overrides[recipeId];
+              if (Array.isArray(state.recipeExtensions.customRecipes)) {
+                state.recipeExtensions.customRecipes = state.recipeExtensions.customRecipes.filter(r => r.id !== recipeId);
+              }
+            }
+            saveCache();
           }
         })
         .catch(() => {});
@@ -726,7 +733,7 @@
 
   const RECIPE_LOCAL_TTL_MS = 30 * 60 * 1000; // 30分以内は端末キャッシュのレシピを即利用
 
-  async function syncAllFromServer({ silent = false, forceRecipes = false } = {}) {
+  async function syncAllFromServer({ silent = false, forceRecipes = false, fetchRecipes = false } = {}) {
     if (!isLiveMode()) {
       updateModeBadge();
       return;
@@ -784,6 +791,7 @@
       const lastRecipeMs = state.lastRecipesSyncedAt ? Date.parse(state.lastRecipesSyncedAt) : 0;
       const hasMissingPhotoMeta = Array.isArray(state.recipes) && state.recipes.some(r => r && !r.photoFileId && !String(r.photoUrl || '').startsWith('data:'));
       const needRecipes = forceRecipes ||
+        fetchRecipes ||
         hasMissingPhotoMeta ||
         !Array.isArray(state.recipes) ||
         state.recipes.length <= 4 ||
@@ -2794,7 +2802,7 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    document.getElementById('syncBtn').addEventListener('click', () => syncAllFromServer());
+    document.getElementById('syncBtn').addEventListener('click', () => syncAllFromServer({ fetchRecipes: true }));
     document.getElementById('settingsBtn').addEventListener('click', openSettingsSheet);
     document.getElementById('closeSettingsBtn').addEventListener('click', closeSettingsSheet);
     document.getElementById('settingsBackdrop').addEventListener('click', e => {
@@ -2809,7 +2817,7 @@
       });
       closeSettingsSheet();
       if (isLiveMode()) {
-        syncAllFromServer();
+        syncAllFromServer({ fetchRecipes: true });
       } else {
         updateModeBadge();
         showToast('デモモードで動作中');
