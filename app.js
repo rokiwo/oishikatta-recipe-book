@@ -607,10 +607,24 @@
     if (toastMsg) showToast(toastMsg);
 
     if (isLiveMode()) {
+      const targetRecipe = state.recipes.find(r => r.id === recipeId) || dataObj;
+      const newPhotoData = (dataObj.photoUrl && String(dataObj.photoUrl).startsWith('data:image/'))
+        ? dataObj.photoUrl
+        : '';
       const payloadToSave = kind === 'custom'
-        ? { ...(state.recipes.find(r => r.id === recipeId) || dataObj), photoUrl: '' }
-        : state.recipeExtensions.overrides[recipeId];
-      apiPost('saveRecipeExtension', { recipeId, kind, data: payloadToSave }).catch(() => {});
+        ? { ...targetRecipe, photoUrl: '', photoDataUrl: newPhotoData }
+        : { ...state.recipeExtensions.overrides[recipeId], recipeFolderId: targetRecipe.recipeFolderId || '', photoUrl: '', photoDataUrl: newPhotoData };
+      apiPost('saveRecipeExtension', { recipeId, kind, data: payloadToSave })
+        .then(resp => {
+          if (resp && resp.recipe) {
+            const idx = state.recipes.findIndex(r => r.id === recipeId);
+            if (idx >= 0) {
+              state.recipes[idx] = { ...state.recipes[idx], ...resp.recipe };
+              saveCache();
+            }
+          }
+        })
+        .catch(() => {});
     }
   }
 

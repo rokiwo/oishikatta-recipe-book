@@ -1,6 +1,6 @@
 // ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫（本番 v6.0.0-prod-helium）
-// Model: gemini-helium / 15 calls/day / ゼロスタート対応
+// おいしかったレシピ帳 × 冷蔵庫（本番 v6.1.0-prod-helium）
+// Model: gemini-helium / 15 calls/day / Drive(Doc+Photo+JSON)保存対応
 // ==========================================================================
 
 /**
@@ -9,7 +9,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.0.0-prod-helium';
+const APP_VERSION = '6.1.0-prod-helium';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -1399,6 +1399,315 @@ function loadRecipesReadOnly_(forceRefresh) {
   return payload;
 }
 
+// ============================================================
+// 本番用：Googleドライブ「レシピ集」へ Doc・写真・recipe.json を直接保存／更新
+// （旧 v5.9 の動作をそのまま継承）
+// ============================================================
+
+const VALID_RECIPE_CATEGORIES = ['主菜', '副菜', '汁物', 'ご飯・麺', 'スイーツ'];
+
+function sanitizeDriveName_(rawTitle) {
+  const cleaned = String(rawTitle || '無題のレシピ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || '無題のレシピ').slice(0, 80);
+}
+
+function createUniqueRecipeFolder_(rootFolder, rawTitle) {
+  const baseName = sanitizeDriveName_(rawTitle);
+  let candidate = baseName;
+  let suffix = 2;
+  while (rootFolder.getFoldersByName(candidate).hasNext()) {
+    candidate = baseName + ' (' + suffix + ')';
+    suffix++;
+  }
+  return rootFolder.createFolder(candidate);
+}
+
+function renameFolderUniquely_(rootFolder, targetFolder, rawTitle) {
+  const baseName = sanitizeDriveName_(rawTitle);
+  if (targetFolder.getName() === baseName) return;
+  let candidate = baseName;
+  let suffix = 2;
+  while (true) {
+    const it = rootFolder.getFoldersByName(candidate);
+    let conflict = false;
+    while (it.hasNext()) {
+      if (it.next().getId() !== targetFolder.getId()) {
+        conflict = true;
+        break;
+      }
+    }
+    if (!conflict) break;
+    candidate = baseName + ' (' + suffix + ')';
+    suffix++;
+  }
+  targetFolder.setName(candidate);
+}
+
+function findFileInFolder_(folder, filename) {
+  const it = folder.getFilesByName(filename);
+  return it.hasNext() ? it.next() : null;
+}
+
+function findRecipeFolderById_(rootFolder, recipeId, hintFolderId) {
+  if (hintFolderId) {
+    try {
+      const f = DriveApp.getFolderById(hintFolderId);
+      if (!f.isTrashed()) return f;
+    } catch (err) {
+      Logger.log('ヒントフォルダID無効: ' + err.message);
+    }
+  }
+  const folders = rootFolder.getFolders();
+  while (folders.hasNext()) {
+    const sub = folders.next();
+    if (sub.isTrashed()) continue;
+    const jsonFile = findFileInFolder_(sub, RECIPE_JSON_FILENAME);
+    if (!jsonFile) continue;
+    try {
+      const data = JSON.parse(jsonFile.getBlob().getDataAsString('UTF-8'));
+      if (data && data.id === recipeId) return sub;
+    } catch (err) {
+      // skip invalid json
+    }
+  }
+  return null;
+}
+
+function saveBase64Image_(folder, recipeId, photoDataUrl) {
+  const match = String(photoDataUrl || '').match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+
+  const mimeType = match[1];
+  const base64Data = match[2];
+  const ext = mimeType.indexOf('png') !== -1 ? 'png' : (mimeType.indexOf('webp') !== -1 ? 'webp' : 'jpg');
+  const bytes = Utilities.base64Decode(base64Data);
+  const filename = 'photo_' + recipeId + '_' + Date.now() + '.' + ext;
+  const blob = Utilities.newBlob(bytes, mimeType, filename);
+
+  const file = folder.createFile(blob);
+  const fileId = file.getId();
+  return {
+    photoFileId: fileId,
+    photoUrl: 'gas-photo://' + fileId
+  };
+}
+
+function trashAllImagesInFolder_(folder) {
+  if (!folder) return;
+  try {
+    const files = folder.getFiles();
+    while (files.hasNext()) {
+      const f = files.next();
+      if (f.isTrashed()) continue;
+      const mime = String(f.getMimeType() || '');
+      const name = String(f.getName() || '').toLowerCase();
+      if (mime.indexOf('image/') === 0 || /\.(jpe?g|png|webp|gif)$/.test(name)) {
+        try { f.setTrashed(true); } catch (e) {}
+      }
+    }
+  } catch (err) {
+    Logger.log('フォルダ内画像削除スキップ: ' + err.message);
+  }
+}
+
+function createOrUpdateHumanDoc_(recipeFolder, recipe) {
+  const docTitle = sanitizeDriveName_(recipe.title);
+  let doc = null;
+  let docId = recipe.humanDocId || '';
+
+  if (docId) {
+    try {
+      const f = DriveApp.getFileById(docId);
+      if (!f.isTrashed()) {
+        doc = DocumentApp.openById(docId);
+        if (f.getName() !== docTitle) {
+          f.setName(docTitle);
+        }
+      }
+    } catch (err) {
+      doc = null;
+    }
+  }
+
+  if (!doc) {
+    doc = DocumentApp.create(docTitle);
+    docId = doc.getId();
+    const docFile = DriveApp.getFileById(docId);
+    docFile.moveTo(recipeFolder);
+  }
+
+  const body = doc.getBody();
+  body.clear();
+
+  const firstPara = body.getChild(0).asParagraph();
+  firstPara.setText((recipe.emoji ? recipe.emoji + ' ' : '') + recipe.title);
+  firstPara.setHeading(DocumentApp.ParagraphHeading.HEADING1);
+
+  const stars = '★'.repeat(recipe.rating || 5) + '☆'.repeat(5 - (recipe.rating || 5));
+  const favText = recipe.isFavorite ? ' ｜ ❤️ お気に入り（家族の定番）' : '';
+  const tagsText = (recipe.tags && recipe.tags.length > 0)
+    ? recipe.tags.map(function (t) { return '#' + t; }).join(' ')
+    : 'なし';
+
+  const metaLines = [
+    'カテゴリ: ' + recipe.category + ' ｜ 調理時間: ' + recipe.cookTime + ' ｜ 人数: ' + recipe.servings,
+    '評価: ' + stars + ' (' + (recipe.rating || 5) + '/5)' + favText,
+    'タグ: ' + tagsText,
+    '出典: ' + (recipe.source || 'Gemini') + ' ｜ 保存日: ' + (recipe.savedAt || '')
+  ];
+  const metaPara = body.appendParagraph(metaLines.join('\n'));
+  metaPara.setSpacingAfter(8);
+
+  const memoHead = body.appendParagraph('📝 感想・改善メモ');
+  memoHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+  const memoPara = body.appendParagraph(recipe.memo || '（感想・メモはまだ未記入です）');
+  memoPara.setSpacingAfter(8);
+
+  const ingHead = body.appendParagraph('🧺 材料（' + (recipe.servings || '2人分') + '）');
+  ingHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+
+  const ings = Array.isArray(recipe.ingredients) ? recipe.ingredients : [];
+  if (ings.length > 0) {
+    const rows = [['材料', '分量']];
+    ings.forEach(function (ing) {
+      rows.push([String((ing && ing.name) || ''), String((ing && ing.amount) || '適量')]);
+    });
+    const table = body.appendTable(rows);
+    table.setBorderColor('#E7E5E4');
+    const headerRow = table.getRow(0);
+    for (let c = 0; c < headerRow.getNumCells(); c++) {
+      const cell = headerRow.getCell(c);
+      cell.setBackgroundColor('#FFF7ED');
+      cell.editAsText().setBold(true);
+    }
+  } else {
+    body.appendParagraph('（材料は未登録です）');
+  }
+
+  const stepHead = body.appendParagraph('🔥 作り方');
+  stepHead.setHeading(DocumentApp.ParagraphHeading.HEADING2);
+
+  const steps = Array.isArray(recipe.steps) ? recipe.steps : [];
+  if (steps.length > 0) {
+    steps.forEach(function (st) {
+      const item = body.appendListItem(String(st));
+      item.setGlyphType(DocumentApp.GlyphType.NUMBER);
+    });
+  } else {
+    body.appendParagraph('（作り方は未登録です）');
+  }
+
+  doc.saveAndClose();
+
+  return {
+    humanDocId: docId,
+    humanDocUrl: 'https://docs.google.com/document/d/' + docId + '/edit'
+  };
+}
+
+function writeRecipeJsonToFolder_(recipeFolder, recipe) {
+  const jsonText = JSON.stringify(recipe, null, 2);
+  const existingFile = findFileInFolder_(recipeFolder, RECIPE_JSON_FILENAME);
+  if (existingFile) {
+    existingFile.setContent(jsonText);
+  } else {
+    recipeFolder.createFile(RECIPE_JSON_FILENAME, jsonText, MimeType.PLAIN_TEXT);
+  }
+}
+
+function saveOrUpdateRecipeInDrive_(recipeId, kind, inputObj) {
+  const cfg = getConfig_();
+  const rootFolder = DriveApp.getFolderById(cfg.recipeFolderId);
+  const input = inputObj || {};
+  const now = new Date();
+  const dateStr = Utilities.formatDate(now, Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy/MM/dd');
+
+  let recipeFolder = findRecipeFolderById_(rootFolder, recipeId, input.recipeFolderId || '');
+  let existing = null;
+
+  if (recipeFolder) {
+    const jsonFile = findFileInFolder_(recipeFolder, RECIPE_JSON_FILENAME);
+    if (jsonFile) {
+      try {
+        existing = JSON.parse(jsonFile.getBlob().getDataAsString('UTF-8'));
+      } catch (e) {
+        existing = null;
+      }
+    }
+  }
+
+  const base = existing || {};
+  const category = VALID_RECIPE_CATEGORIES.indexOf(input.category) !== -1
+    ? input.category
+    : (VALID_RECIPE_CATEGORIES.indexOf(base.category) !== -1 ? base.category : '主菜');
+  const ratingNum = Number(input.rating !== undefined ? input.rating : (base.rating || 5));
+  const rating = Math.min(5, Math.max(1, isNaN(ratingNum) ? 5 : Math.round(ratingNum)));
+
+  const merged = {
+    id: recipeId || base.id || ('r-' + Date.now()),
+    title: String(input.title !== undefined ? input.title : (base.title || '無題のレシピ')).trim(),
+    category: category,
+    cookTime: String(input.cookTime !== undefined ? input.cookTime : (base.cookTime || '15分')).trim(),
+    servings: String(input.servings !== undefined ? input.servings : (base.servings || '2人分')).trim(),
+    emoji: String(input.emoji !== undefined ? input.emoji : (base.emoji || '🍳')).trim(),
+    tags: Array.isArray(input.tags) ? input.tags.map(String).filter(Boolean) : (base.tags || []),
+    ingredients: Array.isArray(input.ingredients) ? input.ingredients : (base.ingredients || []),
+    steps: Array.isArray(input.steps) ? input.steps.map(String).filter(Boolean) : (base.steps || []),
+    rating: rating,
+    isFavorite: input.isFavorite !== undefined ? Boolean(input.isFavorite) : Boolean(base.isFavorite),
+    memo: String(input.memo !== undefined ? input.memo : (base.memo || '')).trim(),
+    source: String(input.source !== undefined ? input.source : (base.source || 'Gemini')).trim(),
+    recipeFolderId: base.recipeFolderId || '',
+    recipeFolderUrl: base.recipeFolderUrl || '',
+    humanDocId: base.humanDocId || '',
+    humanDocUrl: base.humanDocUrl || '',
+    photoUrl: base.photoUrl || '',
+    photoFileId: base.photoFileId || '',
+    savedAt: base.savedAt || dateStr
+  };
+
+  if (!recipeFolder) {
+    recipeFolder = createUniqueRecipeFolder_(rootFolder, merged.title);
+  } else if (base.title && base.title !== merged.title) {
+    renameFolderUniquely_(rootFolder, recipeFolder, merged.title);
+  }
+  merged.recipeFolderId = recipeFolder.getId();
+  merged.recipeFolderUrl = recipeFolder.getUrl();
+
+  // 新規写真（data:image/...）が添付されていればフォルダ内画像を差し替え保存
+  if (input.photoDataUrl && String(input.photoDataUrl).indexOf('data:image/') === 0) {
+    trashAllImagesInFolder_(recipeFolder);
+    const img = saveBase64Image_(recipeFolder, merged.id, input.photoDataUrl);
+    if (img) {
+      merged.photoUrl = img.photoUrl;
+      merged.photoFileId = img.photoFileId;
+    }
+  }
+
+  // Googleドキュメント作成・更新
+  try {
+    const docInfo = createOrUpdateHumanDoc_(recipeFolder, merged);
+    merged.humanDocId = docInfo.humanDocId;
+    merged.humanDocUrl = docInfo.humanDocUrl;
+  } catch (err) {
+    Logger.log('Googleドキュメント保存スキップ: ' + err.message);
+  }
+
+  // recipe.json 保存
+  writeRecipeJsonToFolder_(recipeFolder, merged);
+
+  // キャッシュを即時破棄して次回一覧取得で最新化
+  try {
+    CacheService.getScriptCache().remove(RECIPE_CACHE_KEY);
+  } catch (e) {}
+
+  return merged;
+}
+
 
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ
@@ -2122,13 +2431,14 @@ function handlePostAction_(body) {
     };
   }
 
-  // 7b. レシピのお気に入り・★評価・編集・新規登録を共有シートへ保存
+  // 7b. レシピのお気に入り・★評価・編集・新規登録をGoogleドライブ「レシピ集」（Doc・写真・recipe.json）へ直接保存
   if (action === 'saveRecipeExtension') {
-    const saved = upsertRecipeExtension_(body.recipeId || '', body.kind || 'override', body.data || {});
+    const savedRecipe = saveOrUpdateRecipeInDrive_(body.recipeId || '', body.kind || 'override', body.data || {});
     return {
       status: 'ok',
       version: APP_VERSION,
-      result: saved
+      recipe: savedRecipe,
+      result: { recipeId: savedRecipe.id, recipeFolderId: savedRecipe.recipeFolderId, humanDocId: savedRecipe.humanDocId, photoFileId: savedRecipe.photoFileId }
     };
   }
 

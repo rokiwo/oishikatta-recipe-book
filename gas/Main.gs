@@ -230,13 +230,14 @@ function handlePostAction_(body) {
     };
   }
 
-  // 7b. レシピのお気に入り・★評価・編集・新規登録を共有シートへ保存
+  // 7b. レシピのお気に入り・★評価・編集・新規登録をGoogleドライブ「レシピ集」（Doc・写真・recipe.json）へ直接保存
   if (action === 'saveRecipeExtension') {
-    const saved = upsertRecipeExtension_(body.recipeId || '', body.kind || 'override', body.data || {});
+    const savedRecipe = saveOrUpdateRecipeInDrive_(body.recipeId || '', body.kind || 'override', body.data || {});
     return {
       status: 'ok',
       version: APP_VERSION,
-      result: saved
+      recipe: savedRecipe,
+      result: { recipeId: savedRecipe.id, recipeFolderId: savedRecipe.recipeFolderId, humanDocId: savedRecipe.humanDocId, photoFileId: savedRecipe.photoFileId }
     };
   }
 
