@@ -791,6 +791,7 @@
         (Date.now() - lastRecipeMs) > RECIPE_LOCAL_TTL_MS;
 
       if (needRecipes) {
+        setSyncState('syncing', 'レシピ集を読み込み中…');
         apiGet('recipes', forceRecipes ? { refresh: '1' } : {})
           .then(recipeResp => {
             if (Array.isArray(recipeResp.recipes) && recipeResp.recipes.length > 0) {
@@ -800,9 +801,13 @@
               renderNavCounts();
               if (currentTab === 'recipes') renderRecipesTab();
               if (currentTab === 'catalog') renderCatalogTab();
+              setTimeout(hydrateVisiblePhotos, 50);
             }
+            setSyncState('idle', '');
           })
-          .catch(() => {});
+          .catch(err => {
+            setSyncState('error', 'レシピ読込エラー: ' + (err && err.message ? err.message : '通信失敗'));
+          });
       }
     } catch (err) {
       setSyncState('error', '同期エラー: ' + err.message);
