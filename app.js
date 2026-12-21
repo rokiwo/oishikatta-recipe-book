@@ -2068,6 +2068,9 @@
     const idx = state.tasks.findIndex(t => t.id === taskId);
     if (idx < 0) return;
     const removed = state.tasks[idx];
+    if (!window.confirm(`「${removed.title}」を買い物リストから削除しますか？`)) {
+      return;
+    }
     pendingCompleteTasks.delete(taskId);
     state.tasks.splice(idx, 1);
     saveCache();
