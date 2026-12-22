@@ -22,7 +22,9 @@ const DEFAULT_TASK_LIST_TITLE = '買い物リスト';
 const SHEET_NAMES = {
   MASTER: '食材マスタ',
   INVENTORY: '冷蔵庫在庫',
-  RECIPE_EXT: 'レシピ拡張'
+  RECIPE_EXT: 'レシピ拡張',
+  RECEIPT_QUEUE: 'レシート確認待ち',
+  KAKEIBO_LEDGER: '家計簿連携明細'
 };
 
 // ステータス定数（あり／なし の2択のみ）
@@ -47,14 +49,20 @@ const PROP_KEYS = {
   TASK_LIST_TITLE: 'TASK_LIST_TITLE',
   RECIPE_FOLDER_ID: 'RECIPE_FOLDER_ID',
   LAST_TASK_SYNC_AT: 'LAST_TASK_SYNC_AT',
-  GEMINI_API_KEY: 'GEMINI_API_KEY'
+  GEMINI_API_KEY: 'GEMINI_API_KEY',
+  GEMINI_MODEL: 'GEMINI_MODEL',
+  RECEIPT_GEMINI_MODEL: 'RECEIPT_GEMINI_MODEL'
 };
+
+const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 
 /**
  * 設定値を取得（未設定時は安全なデフォルトを補完）
  */
 function getConfig_() {
   const props = PropertiesService.getScriptProperties();
+  const baseModel = String(props.getProperty(PROP_KEYS.GEMINI_MODEL) || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL;
+  const receiptModel = String(props.getProperty(PROP_KEYS.RECEIPT_GEMINI_MODEL) || baseModel).trim() || baseModel;
   return {
     passcode: String(props.getProperty(PROP_KEYS.PASSCODE) || DEFAULT_PASSCODE).trim(),
     spreadsheetId: String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID).trim(),
@@ -62,7 +70,9 @@ function getConfig_() {
     taskListTitle: String(props.getProperty(PROP_KEYS.TASK_LIST_TITLE) || DEFAULT_TASK_LIST_TITLE).trim(),
     recipeFolderId: String(props.getProperty(PROP_KEYS.RECIPE_FOLDER_ID) || DEFAULT_RECIPE_FOLDER_ID).trim(),
     lastTaskSyncAt: String(props.getProperty(PROP_KEYS.LAST_TASK_SYNC_AT) || '').trim(),
-    geminiApiKey: String(props.getProperty(PROP_KEYS.GEMINI_API_KEY) || '').trim()
+    geminiApiKey: String(props.getProperty(PROP_KEYS.GEMINI_API_KEY) || '').trim(),
+    geminiModel: baseModel,
+    receiptGeminiModel: receiptModel
   };
 }
 

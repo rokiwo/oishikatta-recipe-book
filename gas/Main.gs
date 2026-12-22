@@ -99,6 +99,33 @@ function doGet(e) {
       });
     }
 
+    if (action === 'receiptBatches') {
+      const data = listReceiptBatches_();
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        aiUsage: getAiUsageStatus_(),
+        model: getConfig_().receiptGeminiModel,
+        batches: data.batches,
+        openTasks: data.openTasks,
+        masterCount: data.masterCount
+      });
+    }
+
+    if (action === 'kakeiboPending') {
+      const includeImported = params.includeImported === '1' || params.includeImported === 'true';
+      const data = listKakeiboLedger_(includeImported);
+      return jsonResponse_({
+        status: 'ok',
+        ok: true,
+        version: APP_VERSION,
+        syncedAt: nowIso_(),
+        kakeiFlowTransactions: data.kakeiFlowTransactions,
+        pendingCount: data.pendingCount,
+        totalCount: data.totalCount
+      });
+    }
+
     throw new Error('未対応の GET action です: ' + action);
   } catch (err) {
     return jsonResponse_({ status: 'error', message: err.message || String(err) });
@@ -421,6 +448,59 @@ function handlePostAction_(body) {
     const res = bulkAddMasterItems_(body.items || []);
     return {
       status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12. レシート複数枚一括解析＆一時保存（確認待ちキューへ保存）
+  if (action === 'analyzeReceiptsBatch') {
+    const res = analyzeReceiptsBatch_(body.images || []);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      aiUsage: getAiUsageStatus_(),
+      model: getConfig_().receiptGeminiModel,
+      batch: res
+    };
+  }
+
+  // 12b. 確認待ちレシートの下書き更新
+  if (action === 'updateReceiptBatch') {
+    const res = updateReceiptBatch_(body.batchId || '', body.data || {});
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      batch: res
+    };
+  }
+
+  // 12c. 確認待ちレシートの一括確定（家計簿追記・冷蔵庫在庫更新・Google ToDo一括完了）
+  if (action === 'commitReceiptBatch') {
+    const res = commitReceiptBatch_(body.batchId || '', body.data || null);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12d. 確認待ちレシートの削除（破棄）
+  if (action === 'deleteReceiptBatch') {
+    const res = deleteReceiptBatch_(body.batchId || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12e. KakeiFlow側で取り込み完了した家計簿明細にフラグを記録
+  if (action === 'markKakeiboImported') {
+    const res = markKakeiboImported_(body.txIds || []);
+    return {
+      status: 'ok',
+      ok: true,
       version: APP_VERSION,
       result: res
     };

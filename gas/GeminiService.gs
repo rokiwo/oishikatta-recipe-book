@@ -8,7 +8,13 @@
  *   4. 冷蔵庫×レシピ集の好み学習による「今晩のおすすめ3案（代用提案付き）」
  */
 
-const GEMINI_MODEL = 'gemini-helium';
+function getActiveGeminiModel_(overrideModel) {
+  if (overrideModel && String(overrideModel).trim()) {
+    return String(overrideModel).trim();
+  }
+  return getConfig_().geminiModel || DEFAULT_GEMINI_MODEL;
+}
+
 const VALID_MASTER_CATEGORIES = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
 
 function hasGeminiApiKey_() {
@@ -71,12 +77,13 @@ function consumeAiQuota_() {
   return st;
 }
 
-function callGeminiJson_(parts, responseSchema, temperature, thinkingLevel) {
+function callGeminiJson_(parts, responseSchema, temperature, thinkingLevel, overrideModel) {
   const apiKey = requireGeminiApiKey_();
   consumeAiQuota_();
 
+  const modelName = getActiveGeminiModel_(overrideModel);
   const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-    GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(apiKey);
+    encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(apiKey);
 
   const payload = {
     contents: [{ parts: parts }],
@@ -90,38 +97,57 @@ function callGeminiJson_(parts, responseSchema, temperature, thinkingLevel) {
     }
   };
 
-  const resp = UrlFetchApp.fetch(endpoint, {
-    method: 'post',
-    contentType: 'application/json',
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  });
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const resp = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
 
-  const code = resp.getResponseCode();
-  const text = resp.getContentText('UTF-8');
-  if (code < 200 || code >= 300) {
-    throw new Error('Gemini API エラー (' + code + '): ' + text.slice(0, 260));
-  }
+    const code = resp.getResponseCode();
+    const text = resp.getContentText('UTF-8');
+    if (code < 200 || code >= 300) {
+      lastErr = new Error('Gemini API エラー (' + code + ', model=' + modelName + '): ' + text.slice(0, 260));
+      if (code >= 500 && attempt === 0) {
+        Utilities.sleep(800);
+        continue;
+      }
+      throw lastErr;
+    }
 
-  const json = JSON.parse(text);
-  const partsList = (json &&
-    json.candidates &&
-    json.candidates[0] &&
-    json.candidates[0].content &&
-    json.candidates[0].content.parts) || [];
+    try {
+      const json = JSON.parse(text);
+      const partsList = (json &&
+        json.candidates &&
+        json.candidates[0] &&
+        json.candidates[0].content &&
+        json.candidates[0].content.parts) || [];
 
-  let raw = '';
-  for (let i = 0; i < partsList.length; i++) {
-    if (partsList[i] && !partsList[i].thought && partsList[i].text) {
-      raw = partsList[i].text;
-      break;
+      let raw = '';
+      for (let i = 0; i < partsList.length; i++) {
+        if (partsList[i] && !partsList[i].thought && partsList[i].text) {
+          raw = partsList[i].text;
+          break;
+        }
+      }
+
+      if (!raw) {
+        throw new Error('Gemini API から空のレスポンスが返りました。');
+      }
+      return JSON.parse(raw);
+    } catch (parseErr) {
+      lastErr = new Error('AI解析結果のJSON読込に失敗しました: ' + (parseErr.message || String(parseErr)));
+      Logger.log('[callGeminiJson_] parse retry attempt=' + attempt + ': ' + lastErr.message);
+      if (attempt === 0) {
+        Utilities.sleep(500);
+        continue;
+      }
+      throw lastErr;
     }
   }
-
-  if (!raw) {
-    throw new Error('Gemini API から空のレスポンスが返りました。');
-  }
-  return JSON.parse(raw);
+  throw lastErr || new Error('Gemini API 呼び出しに失敗しました。');
 }
 
 /**
