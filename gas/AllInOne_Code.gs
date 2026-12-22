@@ -3422,6 +3422,353 @@ function markKakeiboImported_(txIds, rawOwner) {
 }
 
 
+// ============================================================
+// 分離型確認待ちAPI（家計簿＝本人のみ ／ レシピ帳在庫＆ToDo＝夫婦共有）
+// ============================================================
+
+function isStepClosed_(stepObj) {
+  const st = stepObj && stepObj.status ? String(stepObj.status) : 'pending';
+  return st === 'done' || st === 'discarded';
+}
+
+/**
+ * 家計簿アプリ用：本人の「家計簿確認待ち」バッチだけを返す（相手の分は一切返さない）
+ */
+function listKakeiboReviewBatches_(rawOwner) {
+  const owner = normalizeReceiptOwner_(rawOwner);
+  if (!owner) return { batches: [] };
+
+  const ss = getOrCreateSpreadsheet_();
+  const queueSheet = ensureReceiptQueueSheet_(ss);
+  const lastRow = queueSheet.getLastRow();
+  const dupKeys = getExistingKakeiboDuplicateKeys_(ss, owner);
+  const batches = [];
+
+  if (lastRow >= 2) {
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const rowStatus = String(vals[i][3] || '').trim();
+      if (rowStatus === 'deleted' || rowStatus === 'done') continue;
+      const rowOwner = normalizeReceiptOwner_(vals[i][6]);
+      if (rowOwner !== owner) continue;
+
+      let dataObj = {};
+      let stepObj = { kakeibo: { status: 'pending' }, fridge: { status: 'pending' }, tasks: { status: 'pending' } };
+      try { dataObj = JSON.parse(String(vals[i][4] || '{}')); } catch (ignore) {}
+      try { stepObj = JSON.parse(String(vals[i][5] || '{}')); } catch (ignore) {}
+      if (isStepClosed_(stepObj.kakeibo)) continue;
+
+      const receipts = (Array.isArray(dataObj.receipts) ? dataObj.receipts : []).map(function (r) {
+        const dk = buildDuplicateKey_(r.date, r.storeName, r.receiptTotal);
+        return {
+          receiptId: r.receiptId || '',
+          date: r.date || '',
+          storeName: r.storeName || '',
+          paymentMethodHint: r.paymentMethodHint || '',
+          fromAccountId: r.fromAccountId || 'acc-cash-wallet',
+          receiptTotal: Math.round(Number(r.receiptTotal || 0)),
+          needsReview: Boolean(r.needsReview),
+          reviewReason: r.reviewReason || '',
+          isDuplicate: Boolean(dk && dupKeys[dk]),
+          kakeiboEntries: Array.isArray(r.kakeiboEntries) ? r.kakeiboEntries : []
+        };
+      });
+
+      batches.push({
+        batchId: String(vals[i][0] || '').trim(),
+        owner: rowOwner,
+        createdAt: formatCellDateIso_(vals[i][1]),
+        receipts: receipts
+      });
+    }
+  }
+  return { batches: batches };
+}
+
+/**
+ * 家計簿アプリ側で確認・確定した明細を履歴へ保存し、kakeiboステップを完了にする
+ */
+function completeKakeiboReview_(batchId, rawOwner, receipts) {
+  const id = String(batchId || '').trim();
+  const owner = normalizeReceiptOwner_(rawOwner);
+  if (!id || !owner) throw new Error('batchId と利用者(owner)が必要です。');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('別の更新処理が実行中です。');
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const queueSheet = ensureReceiptQueueSheet_(ss);
+    const lastRow = queueSheet.getLastRow();
+    if (lastRow < 2) throw new Error('確認待ちデータが見つかりません。');
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
+
+    let rowIdx = -1;
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim() === id) { rowIdx = i; break; }
+    }
+    if (rowIdx === -1) throw new Error('確認待ちデータが見つかりません: ' + id);
+    const rowOwner = normalizeReceiptOwner_(vals[rowIdx][6]);
+    if (rowOwner !== owner) throw new Error('別の利用者のデータは操作できません。');
+
+    let stepObj = { kakeibo: { status: 'pending' }, fridge: { status: 'pending' }, tasks: { status: 'pending' } };
+    try { stepObj = JSON.parse(String(vals[rowIdx][5] || '{}')); } catch (ignore) {}
+    const now = nowIso_();
+
+    const ledgerSheet = ensureKakeiboLedgerSheet_(ss);
+    const rowsToAppend = [];
+    const list = Array.isArray(receipts) ? receipts : [];
+    if (!isStepClosed_(stepObj.kakeibo)) {
+      list.forEach(function (rcpt, rIdx) {
+        const dateStr = String(rcpt.date || '').trim() || Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyy-MM-dd');
+        const storeName = String(rcpt.storeName || '').trim() || '不明な店舗';
+        const receiptTotal = Math.round(Number(rcpt.receiptTotal || 0));
+        const fromAcc = String(rcpt.fromAccountId || 'acc-cash-wallet').trim();
+        (Array.isArray(rcpt.kakeiboEntries) ? rcpt.kakeiboEntries : []).forEach(function (ent, eIdx) {
+          if (ent.enabled === false) return;
+          const amt = Math.round(Number(ent.amount || 0));
+          if (amt === 0) return;
+          const cat = String(ent.category || 'その他・雑費').trim();
+          const sub = String(ent.subCategory || RECEIPT_DEFAULT_SUBCATEGORY[cat] || '').trim();
+          const memo = String(ent.itemsSummary || '').trim() ? (storeName + '（' + String(ent.itemsSummary).trim() + '）') : storeName;
+          const txId = 'rh_' + id + '_' + rIdx + '_' + eIdx;
+          rowsToAppend.push([txId, id, dateStr, storeName, receiptTotal, cat, sub, amt, fromAcc, memo, '取込済', now, owner]);
+        });
+      });
+      if (rowsToAppend.length > 0) {
+        ledgerSheet.getRange(ledgerSheet.getLastRow() + 1, 1, rowsToAppend.length, 13).setValues(rowsToAppend);
+      }
+    }
+
+    stepObj.kakeibo = { status: 'done', count: rowsToAppend.length, error: '' };
+    const allClosed = isStepClosed_(stepObj.kakeibo) && isStepClosed_(stepObj.fridge) && isStepClosed_(stepObj.tasks);
+    const nextRowStatus = allClosed ? 'done' : 'partial';
+    queueSheet.getRange(rowIdx + 2, 3, 1, 2).setValues([[now, nextRowStatus]]);
+    queueSheet.getRange(rowIdx + 2, 6).setValue(JSON.stringify(stepObj));
+    SpreadsheetApp.flush();
+
+    return { batchId: id, savedCount: rowsToAppend.length, status: nextRowStatus };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 家計簿アプリ側で確認待ちを破棄（冷蔵庫・ToDo確認待ちは残す）
+ */
+function discardKakeiboReview_(batchId, rawOwner) {
+  const id = String(batchId || '').trim();
+  const owner = normalizeReceiptOwner_(rawOwner);
+  if (!id || !owner) throw new Error('batchId と利用者(owner)が必要です。');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) throw new Error('別の更新処理が実行中です。');
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const queueSheet = ensureReceiptQueueSheet_(ss);
+    const lastRow = queueSheet.getLastRow();
+    if (lastRow < 2) return { discarded: false };
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim() !== id) continue;
+      if (normalizeReceiptOwner_(vals[i][6]) !== owner) throw new Error('別の利用者のデータは操作できません。');
+      let stepObj = { kakeibo: { status: 'pending' }, fridge: { status: 'pending' }, tasks: { status: 'pending' } };
+      try { stepObj = JSON.parse(String(vals[i][5] || '{}')); } catch (ignore) {}
+      stepObj.kakeibo = { status: 'discarded', count: 0, error: '' };
+      const allClosed = isStepClosed_(stepObj.kakeibo) && isStepClosed_(stepObj.fridge) && isStepClosed_(stepObj.tasks);
+      const nextRowStatus = allClosed ? 'done' : 'partial';
+      queueSheet.getRange(i + 2, 3, 1, 2).setValues([[nowIso_(), nextRowStatus]]);
+      queueSheet.getRange(i + 2, 6).setValue(JSON.stringify(stepObj));
+      SpreadsheetApp.flush();
+      return { discarded: true, batchId: id };
+    }
+    return { discarded: false };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * レシピ帳用：夫婦共有の「冷蔵庫在庫＆ToDo確認待ち」バッチ一覧を返す
+ * ※プライバシー保護のため、金額・引き落とし先など家計簿情報は一切含めない
+ */
+function listFridgeReviewBatches_() {
+  const ss = getOrCreateSpreadsheet_();
+  const queueSheet = ensureReceiptQueueSheet_(ss);
+  const lastRow = queueSheet.getLastRow();
+  const batches = [];
+
+  if (lastRow >= 2) {
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    for (let i = vals.length - 1; i >= 0; i--) {
+      const rowStatus = String(vals[i][3] || '').trim();
+      if (rowStatus === 'deleted' || rowStatus === 'done') continue;
+      let dataObj = {};
+      let stepObj = { kakeibo: { status: 'pending' }, fridge: { status: 'pending' }, tasks: { status: 'pending' } };
+      try { dataObj = JSON.parse(String(vals[i][4] || '{}')); } catch (ignore) {}
+      try { stepObj = JSON.parse(String(vals[i][5] || '{}')); } catch (ignore) {}
+      if (isStepClosed_(stepObj.fridge) && isStepClosed_(stepObj.tasks)) continue;
+
+      const receipts = Array.isArray(dataObj.receipts) ? dataObj.receipts : [];
+      const mergedFridgeItems = [];
+      const storeNames = [];
+      let latestDate = '';
+      receipts.forEach(function (r) {
+        if (r.date && (!latestDate || r.date > latestDate)) latestDate = r.date;
+        if (r.storeName && storeNames.indexOf(r.storeName) === -1) storeNames.push(r.storeName);
+        (Array.isArray(r.fridgeItems) ? r.fridgeItems : []).forEach(function (fi) {
+          if (!fi || !fi.name) return;
+          mergedFridgeItems.push({
+            existingId: fi.existingId || '',
+            name: fi.name,
+            category: fi.category || '野菜',
+            quantity: fi.quantity || '1',
+            receiptText: fi.receiptText || '',
+            enabled: fi.enabled !== false
+          });
+        });
+      });
+
+      const matchedTasks = Array.isArray(dataObj.matchedTasks) ? dataObj.matchedTasks : [];
+      if (mergedFridgeItems.length === 0 && matchedTasks.length === 0) continue;
+
+      const rowOwner = normalizeReceiptOwner_(vals[i][6]);
+      batches.push({
+        batchId: String(vals[i][0] || '').trim(),
+        createdAt: formatCellDateIso_(vals[i][1]),
+        date: latestDate,
+        stores: storeNames,
+        uploadedBy: rowOwner === 'yuto' ? 'ゆうと' : (rowOwner === 'saya' ? 'さや' : ''),
+        fridgeItems: mergedFridgeItems,
+        matchedTasks: matchedTasks
+      });
+    }
+  }
+
+  const masters = getMasterItems_();
+  const taskData = listTasks_(false, masters);
+  const openTasks = (taskData && Array.isArray(taskData.items))
+    ? taskData.items.map(function (t) { return { id: t.id, title: stripTaskActionSuffix_(t.title) }; })
+    : [];
+
+  return { batches: batches, openTasks: openTasks };
+}
+
+/**
+ * レシピ帳側で確認・確定した「冷蔵庫在庫＋Google ToDo完了」を実行（夫婦共有・家計簿確認待ちには影響しない）
+ */
+function commitFridgeReview_(batchId, fridgeItems, matchedTasks) {
+  const id = String(batchId || '').trim();
+  if (!id) throw new Error('batchId が必要です。');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('別の更新処理が実行中です。');
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const queueSheet = ensureReceiptQueueSheet_(ss);
+    const lastRow = queueSheet.getLastRow();
+    if (lastRow < 2) throw new Error('確認待ちデータが見つかりません。');
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    let rowIdx = -1;
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim() === id) { rowIdx = i; break; }
+    }
+    if (rowIdx === -1) throw new Error('確認待ちデータが見つかりません: ' + id);
+
+    let stepObj = { kakeibo: { status: 'pending' }, fridge: { status: 'pending' }, tasks: { status: 'pending' } };
+    try { stepObj = JSON.parse(String(vals[rowIdx][5] || '{}')); } catch (ignore) {}
+
+    let fridgeCount = 0;
+    if (!isStepClosed_(stepObj.fridge)) {
+      const entries = (Array.isArray(fridgeItems) ? fridgeItems : [])
+        .filter(function (fi) { return fi && fi.enabled !== false && String(fi.name || '').trim(); })
+        .map(function (fi) {
+          return {
+            name: String(fi.name).trim(),
+            category: VALID_MASTER_CATEGORIES.indexOf(fi.category) !== -1 ? fi.category : '野菜',
+            aliases: String(fi.receiptText || '').trim(),
+            inStock: true
+          };
+        });
+      if (entries.length > 0) {
+        const res = bulkAddMasterItems_(entries);
+        fridgeCount = (res && Array.isArray(res.items)) ? res.items.length : entries.length;
+      }
+      stepObj.fridge = { status: 'done', count: fridgeCount, error: '' };
+    }
+
+    let taskCount = 0;
+    if (!isStepClosed_(stepObj.tasks)) {
+      const toComp = (Array.isArray(matchedTasks) ? matchedTasks : [])
+        .filter(function (mt) { return mt && mt.checked !== false && mt.taskId; })
+        .map(function (mt) { return { taskId: mt.taskId, title: mt.title || '' }; });
+      if (toComp.length > 0) {
+        const cRes = bulkCompleteTasksAndSyncStock_(toComp);
+        taskCount = (cRes && typeof cRes.completedCount === 'number') ? cRes.completedCount : toComp.length;
+      }
+      stepObj.tasks = { status: 'done', count: taskCount, error: '' };
+    }
+
+    const allClosed = isStepClosed_(stepObj.kakeibo) && isStepClosed_(stepObj.fridge) && isStepClosed_(stepObj.tasks);
+    const nextRowStatus = allClosed ? 'done' : 'partial';
+    lock.tryLock(5000);
+    queueSheet.getRange(rowIdx + 2, 3, 1, 2).setValues([[nowIso_(), nextRowStatus]]);
+    queueSheet.getRange(rowIdx + 2, 6).setValue(JSON.stringify(stepObj));
+    SpreadsheetApp.flush();
+
+    return {
+      batchId: id,
+      fridgeCount: fridgeCount,
+      taskCount: taskCount,
+      status: nextRowStatus,
+      inventory: getInventoryJoined_(),
+      tasks: listTasks_(true)
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * レシピ帳側で在庫＆ToDo確認待ちを破棄（家計簿確認待ちは残す）
+ */
+function discardFridgeReview_(batchId) {
+  const id = String(batchId || '').trim();
+  if (!id) throw new Error('batchId が必要です。');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) throw new Error('別の更新処理が実行中です。');
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const queueSheet = ensureReceiptQueueSheet_(ss);
+    const lastRow = queueSheet.getLastRow();
+    if (lastRow < 2) return { discarded: false };
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim() !== id) continue;
+      let stepObj = { kakeibo: { status: 'pending' }, fridge: { status: 'pending' }, tasks: { status: 'pending' } };
+      try { stepObj = JSON.parse(String(vals[i][5] || '{}')); } catch (ignore) {}
+      stepObj.fridge = { status: 'discarded', count: 0, error: '' };
+      stepObj.tasks = { status: 'discarded', count: 0, error: '' };
+      const allClosed = isStepClosed_(stepObj.kakeibo) && isStepClosed_(stepObj.fridge) && isStepClosed_(stepObj.tasks);
+      const nextRowStatus = allClosed ? 'done' : 'partial';
+      queueSheet.getRange(i + 2, 3, 1, 2).setValues([[nowIso_(), nextRowStatus]]);
+      queueSheet.getRange(i + 2, 6).setValue(JSON.stringify(stepObj));
+      SpreadsheetApp.flush();
+      return { discarded: true, batchId: id };
+    }
+    return { discarded: false };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: MaintenanceService.gs
@@ -3647,6 +3994,28 @@ function doGet(e) {
         kakeiFlowTransactions: data.kakeiFlowTransactions,
         pendingCount: data.pendingCount,
         totalCount: data.totalCount
+      });
+    }
+
+    if (action === 'kakeiboReviewBatches') {
+      const owner = String(params.owner || '').trim();
+      const data = listKakeiboReviewBatches_(owner);
+      return jsonResponse_({
+        status: 'ok',
+        ok: true,
+        version: APP_VERSION,
+        syncedAt: nowIso_(),
+        batches: data.batches
+      });
+    }
+
+    if (action === 'fridgeReviewBatches') {
+      const data = listFridgeReviewBatches_();
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        batches: data.batches,
+        openTasks: data.openTasks
       });
     }
 
@@ -4025,6 +4394,48 @@ function handlePostAction_(body) {
     return {
       status: 'ok',
       ok: true,
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12f. KakeiFlow側で「家計簿分の確認待ち」を確定（履歴記録＋kakeiboステップ完了）
+  if (action === 'completeKakeiboReview') {
+    const res = completeKakeiboReview_(body.batchId || '', body.owner || '', body.receipts || []);
+    return {
+      status: 'ok',
+      ok: true,
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12g. KakeiFlow側で「家計簿分の確認待ち」を破棄
+  if (action === 'discardKakeiboReview') {
+    const res = discardKakeiboReview_(body.batchId || '', body.owner || '');
+    return {
+      status: 'ok',
+      ok: true,
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12h. レシピ帳側で「冷蔵庫在庫＆ToDo分の確認待ち」を確定（夫婦共有）
+  if (action === 'commitFridgeReview') {
+    const res = commitFridgeReview_(body.batchId || '', body.fridgeItems || [], body.matchedTasks || []);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12i. レシピ帳側で「冷蔵庫在庫＆ToDo分の確認待ち」を破棄（夫婦共有）
+  if (action === 'discardFridgeReview') {
+    const res = discardFridgeReview_(body.batchId || '');
+    return {
+      status: 'ok',
       version: APP_VERSION,
       result: res
     };

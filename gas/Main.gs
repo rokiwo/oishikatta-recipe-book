@@ -128,6 +128,28 @@ function doGet(e) {
       });
     }
 
+    if (action === 'kakeiboReviewBatches') {
+      const owner = String(params.owner || '').trim();
+      const data = listKakeiboReviewBatches_(owner);
+      return jsonResponse_({
+        status: 'ok',
+        ok: true,
+        version: APP_VERSION,
+        syncedAt: nowIso_(),
+        batches: data.batches
+      });
+    }
+
+    if (action === 'fridgeReviewBatches') {
+      const data = listFridgeReviewBatches_();
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        batches: data.batches,
+        openTasks: data.openTasks
+      });
+    }
+
     throw new Error('未対応の GET action です: ' + action);
   } catch (err) {
     return jsonResponse_({ status: 'error', message: err.message || String(err) });
@@ -503,6 +525,48 @@ function handlePostAction_(body) {
     return {
       status: 'ok',
       ok: true,
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12f. KakeiFlow側で「家計簿分の確認待ち」を確定（履歴記録＋kakeiboステップ完了）
+  if (action === 'completeKakeiboReview') {
+    const res = completeKakeiboReview_(body.batchId || '', body.owner || '', body.receipts || []);
+    return {
+      status: 'ok',
+      ok: true,
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12g. KakeiFlow側で「家計簿分の確認待ち」を破棄
+  if (action === 'discardKakeiboReview') {
+    const res = discardKakeiboReview_(body.batchId || '', body.owner || '');
+    return {
+      status: 'ok',
+      ok: true,
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12h. レシピ帳側で「冷蔵庫在庫＆ToDo分の確認待ち」を確定（夫婦共有）
+  if (action === 'commitFridgeReview') {
+    const res = commitFridgeReview_(body.batchId || '', body.fridgeItems || [], body.matchedTasks || []);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12i. レシピ帳側で「冷蔵庫在庫＆ToDo分の確認待ち」を破棄（夫婦共有）
+  if (action === 'discardFridgeReview') {
+    const res = discardFridgeReview_(body.batchId || '');
+    return {
+      status: 'ok',
       version: APP_VERSION,
       result: res
     };
