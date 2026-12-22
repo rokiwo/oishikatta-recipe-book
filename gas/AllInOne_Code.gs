@@ -1,15 +1,15 @@
 // ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫（本番 v6.3.0-prod-fast）
-// Model: gemini-helium / 15 calls/day / SPREADSHEET_ID: 15TAZLdoe...
-// 高速化＆一括登録＆表記ゆれ統一: 1リクエスト内シートキャッシュ / 完了タスク3日絞り込み / bootstrap単一取得 / _recipes_index.json＆分割キャッシュ / 一括タスク追加＆一括マスタ登録 / カタカナひらがな＆漢字表記ゆれ完全統一
+// おいしかったレシピ帳 × 冷蔵庫（本番 v6.3.1-prod-helium）
+// Model: gemini-helium / 15 calls/day / 6カテゴリ色分け＆豆腐→加工品統一
 // ==========================================================================
+
 /**
  * おいしかったレシピ帳 × 冷蔵庫（本番）
  * ファイル: Config.gs
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.3.0-prod-fast';
+const APP_VERSION = '6.3.1-prod-helium';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -39,9 +39,9 @@ const STOCK_STATUS = {
 // 生鮮カテゴリ（Phase 3 の7日間未更新リセット対象）
 const PERISHABLE_CATEGORIES = [
   '肉・魚',
-  '野菜・きのこ',
-  '乳製品・卵',
-  '豆腐・加工品'
+  '卵・乳製品',
+  '野菜',
+  '加工品'
 ];
 
 // スクリプトプロパティキー
@@ -139,6 +139,7 @@ function jsonResponse_(obj) {
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
 
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
@@ -1018,6 +1019,7 @@ function upsertRecipeExtension_(recipeId, kind, dataObj) {
   }
 }
 
+
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: TasksService.gs
@@ -1471,7 +1473,7 @@ function syncCompletedTasksToInventory_() {
           };
         } else if (res.standardName) {
           const alias = (normalizeText_(res.rawTitle) !== normalizeText_(res.standardName)) ? res.rawTitle : '';
-          const addedRes = addMasterItem_(res.standardName, res.category || '野菜・きのこ', alias, true);
+          const addedRes = addMasterItem_(res.standardName, res.category || '野菜', alias, true);
           if (addedRes && addedRes.item) {
             autoCreated.push(addedRes.item.name);
             if (!addedRes.added) {
@@ -1536,6 +1538,7 @@ function completeMatchingTasks_(ingredientIds, names) {
   });
   return completedTitles;
 }
+
 
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
@@ -2145,6 +2148,7 @@ function saveOrUpdateRecipeInDrive_(recipeId, kind, inputObj) {
   return merged;
 }
 
+
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ
  * ファイル: GeminiService.gs
@@ -2156,7 +2160,7 @@ function saveOrUpdateRecipeInDrive_(recipeId, kind, inputObj) {
  */
 
 const GEMINI_MODEL = 'gemini-helium';
-const VALID_MASTER_CATEGORIES = ['肉・魚', '野菜・きのこ', '乳製品・卵', '豆腐・加工品', '主食・乾物', '調味料'];
+const VALID_MASTER_CATEGORIES = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
 
 function hasGeminiApiKey_() {
   return Boolean(getConfig_().geminiApiKey);
@@ -2298,7 +2302,7 @@ function classifyCompletedTasksWithGemini_(rawTitles, masterItems) {
     '・既存の【食材マスタ】に実質同じ食材があれば existingId にそのIDを入れ、新規なら空文字 "" にする。',
     '・※肉の部位違い（豚こま肉／豚バラ肉／豚ロース／豚ひき肉、鶏もも肉／鶏むね肉／ささみ等）は別食材として扱い、決して別部位の existingId に統合しないこと。',
     '・standardName は量や特売表記を省いた綺麗な標準名（例:「豚こま切れ200g」→「豚こま肉」）。',
-    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の中から選ぶ。',
+    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の中から選ぶ（豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・かにかま・ウインナー・ハム・ベーコン・キムチ・梅干しは必ず「加工品」にすること）。',
     '',
     '【既存食材マスタ】: ' + masterListText,
     '【判定対象リスト】: ' + JSON.stringify(titles)
@@ -2360,7 +2364,7 @@ function extractReceiptIngredientsWithGemini_(base64Image, mimeType, masterItems
     '1. 食材・調味料のみを items に出力すること（重複は1件にまとめる）。',
     '2. 下記の【既存食材マスタ】に一致する食材があれば existingId にそのIDを入れ、マスタにない食材は existingId を空文字 "" にすること（肉の部位違い：豚こま／豚バラ／豚ロース／ひき肉、鶏もも／鶏むね等は別食材なので絶対に統合しないこと）。',
     '3. standardName は量や産地・特売語を除いた一般的な標準名にすること（例:「国産豚こま切れ」→「豚こま肉」）。',
-    '4. category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' のいずれかを選ぶこと。',
+    '4. category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' のいずれかを選ぶこと（豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・かにかま・ウインナー・ハム・ベーコン・キムチ・梅干しは必ず「加工品」にすること）。',
     '',
     '【既存食材マスタ】',
     masterListText
@@ -2429,7 +2433,7 @@ function parseNaturalVoiceCommandWithGemini_(transcript, masterItems) {
     '',
     '※発話が「豚こま肉とキャベツと卵」のように食材名の羅列だけの場合は、すべて purchased として扱うこと。',
     '※既存マスタに一致する食材があれば existingId にIDを入れ、なければ "" にすること（肉の部位違い：豚こま／豚バラ／豚ロース／ひき肉、鶏もも／鶏むね等は別食材なので絶対に統合しないこと）。',
-    '※category は ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶこと。',
+    '※category は ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶこと（豆腐・厚揚げ・納豆・こんにゃく・ちくわ・ウインナー・ハム・キムチ等は必ず「加工品」）。',
     '',
     '【既存食材マスタ】: ' + masterListText,
     '【ユーザーの発話】: ' + text
@@ -2537,6 +2541,7 @@ function suggestTonightMenusWithGemini_(inStockNames, recipes, hint) {
   };
 }
 
+
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: MaintenanceService.gs
@@ -2633,6 +2638,7 @@ function runPhase3MaintenanceTest() {
   Logger.log('=== Phase 3 メンテナンス実行結果 ===');
   Logger.log(JSON.stringify({ syncRes: syncRes, resetRes: resetRes }, null, 2));
 }
+
 
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
@@ -2913,7 +2919,7 @@ function handlePostAction_(body) {
           return {
             existingId: matchedMaster ? matchedMaster.id : '',
             name: matchedMaster ? matchedMaster.name : String(it.standardName || '').trim(),
-            category: matchedMaster ? matchedMaster.category : (it.category || '野菜・きのこ'),
+            category: matchedMaster ? matchedMaster.category : (it.category || '野菜'),
             receiptText: String(it.receiptText || '').trim(),
             isNew: !matchedMaster
           };
@@ -2975,7 +2981,7 @@ function handlePostAction_(body) {
         purchasedIds.push(m.id);
         purchasedNames.push(m.name);
       } else {
-        const added = addMasterItem_(p.name, p.category || '野菜・きのこ', '', true);
+        const added = addMasterItem_(p.name, p.category || '野菜', '', true);
         if (added && added.item) {
           if (added.added) createdNames.push(added.item.name);
           else stockUpdates.push({ ingredientId: added.item.id, status: STOCK_STATUS.IN_STOCK });
@@ -3041,7 +3047,7 @@ function handlePostAction_(body) {
   if (action === 'addMasterItem') {
     const res = addMasterItem_(
       body.name || '',
-      body.category || '野菜・きのこ',
+      body.category || '野菜',
       body.aliases || '',
       body.inStock !== false
     );
@@ -3092,7 +3098,7 @@ function commitReceiptItems_(rawItems, storeName, excludedCount) {
       purchasedNames.push(m.name);
       if (item.receiptText) appendAliasIfNeeded_(m.id, item.receiptText);
     } else {
-      const addedRes = addMasterItem_(itemName, item.category || '野菜・きのこ', item.receiptText || '', true);
+      const addedRes = addMasterItem_(itemName, item.category || '野菜', item.receiptText || '', true);
       if (addedRes && addedRes.item) {
         const it = addedRes.item;
         if (addedRes.added) createdNames.push(it.name);

@@ -9,7 +9,7 @@
  */
 
 const GEMINI_MODEL = 'gemini-helium';
-const VALID_MASTER_CATEGORIES = ['肉・魚', '野菜・きのこ', '乳製品・卵', '豆腐・加工品', '主食・乾物', '調味料'];
+const VALID_MASTER_CATEGORIES = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
 
 function hasGeminiApiKey_() {
   return Boolean(getConfig_().geminiApiKey);
@@ -151,7 +151,7 @@ function classifyCompletedTasksWithGemini_(rawTitles, masterItems) {
     '・既存の【食材マスタ】に実質同じ食材があれば existingId にそのIDを入れ、新規なら空文字 "" にする。',
     '・※肉の部位違い（豚こま肉／豚バラ肉／豚ロース／豚ひき肉、鶏もも肉／鶏むね肉／ささみ等）は別食材として扱い、決して別部位の existingId に統合しないこと。',
     '・standardName は量や特売表記を省いた綺麗な標準名（例:「豚こま切れ200g」→「豚こま肉」）。',
-    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の中から選ぶ。',
+    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の中から選ぶ（豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・かにかま・ウインナー・ハム・ベーコン・キムチ・梅干しは必ず「加工品」にすること）。',
     '',
     '【既存食材マスタ】: ' + masterListText,
     '【判定対象リスト】: ' + JSON.stringify(titles)
@@ -213,7 +213,7 @@ function extractReceiptIngredientsWithGemini_(base64Image, mimeType, masterItems
     '1. 食材・調味料のみを items に出力すること（重複は1件にまとめる）。',
     '2. 下記の【既存食材マスタ】に一致する食材があれば existingId にそのIDを入れ、マスタにない食材は existingId を空文字 "" にすること（肉の部位違い：豚こま／豚バラ／豚ロース／ひき肉、鶏もも／鶏むね等は別食材なので絶対に統合しないこと）。',
     '3. standardName は量や産地・特売語を除いた一般的な標準名にすること（例:「国産豚こま切れ」→「豚こま肉」）。',
-    '4. category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' のいずれかを選ぶこと。',
+    '4. category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' のいずれかを選ぶこと（豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・かにかま・ウインナー・ハム・ベーコン・キムチ・梅干しは必ず「加工品」にすること）。',
     '',
     '【既存食材マスタ】',
     masterListText
@@ -282,7 +282,7 @@ function parseNaturalVoiceCommandWithGemini_(transcript, masterItems) {
     '',
     '※発話が「豚こま肉とキャベツと卵」のように食材名の羅列だけの場合は、すべて purchased として扱うこと。',
     '※既存マスタに一致する食材があれば existingId にIDを入れ、なければ "" にすること（肉の部位違い：豚こま／豚バラ／豚ロース／ひき肉、鶏もも／鶏むね等は別食材なので絶対に統合しないこと）。',
-    '※category は ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶこと。',
+    '※category は ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶこと（豆腐・厚揚げ・納豆・こんにゃく・ちくわ・ウインナー・ハム・キムチ等は必ず「加工品」）。',
     '',
     '【既存食材マスタ】: ' + masterListText,
     '【ユーザーの発話】: ' + text

@@ -4,7 +4,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.3.0-prod-fast';
+const APP_VERSION = '6.3.1-prod-helium';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -34,9 +34,9 @@ const STOCK_STATUS = {
 // 生鮮カテゴリ（Phase 3 の7日間未更新リセット対象）
 const PERISHABLE_CATEGORIES = [
   '肉・魚',
-  '野菜・きのこ',
-  '乳製品・卵',
-  '豆腐・加工品'
+  '卵・乳製品',
+  '野菜',
+  '加工品'
 ];
 
 // スクリプトプロパティキー

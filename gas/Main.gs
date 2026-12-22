@@ -277,7 +277,7 @@ function handlePostAction_(body) {
           return {
             existingId: matchedMaster ? matchedMaster.id : '',
             name: matchedMaster ? matchedMaster.name : String(it.standardName || '').trim(),
-            category: matchedMaster ? matchedMaster.category : (it.category || '野菜・きのこ'),
+            category: matchedMaster ? matchedMaster.category : (it.category || '野菜'),
             receiptText: String(it.receiptText || '').trim(),
             isNew: !matchedMaster
           };
@@ -339,7 +339,7 @@ function handlePostAction_(body) {
         purchasedIds.push(m.id);
         purchasedNames.push(m.name);
       } else {
-        const added = addMasterItem_(p.name, p.category || '野菜・きのこ', '', true);
+        const added = addMasterItem_(p.name, p.category || '野菜', '', true);
         if (added && added.item) {
           if (added.added) createdNames.push(added.item.name);
           else stockUpdates.push({ ingredientId: added.item.id, status: STOCK_STATUS.IN_STOCK });
@@ -405,7 +405,7 @@ function handlePostAction_(body) {
   if (action === 'addMasterItem') {
     const res = addMasterItem_(
       body.name || '',
-      body.category || '野菜・きのこ',
+      body.category || '野菜',
       body.aliases || '',
       body.inStock !== false
     );
@@ -456,7 +456,7 @@ function commitReceiptItems_(rawItems, storeName, excludedCount) {
       purchasedNames.push(m.name);
       if (item.receiptText) appendAliasIfNeeded_(m.id, item.receiptText);
     } else {
-      const addedRes = addMasterItem_(itemName, item.category || '野菜・きのこ', item.receiptText || '', true);
+      const addedRes = addMasterItem_(itemName, item.category || '野菜', item.receiptText || '', true);
       if (addedRes && addedRes.item) {
         const it = addedRes.item;
         if (addedRes.added) createdNames.push(it.name);

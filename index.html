@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <link rel="manifest" href="./manifest.json?v=5" />
-  <link rel="stylesheet" href="./styles.css?v=29" />
+  <link rel="stylesheet" href="./styles.css?v=30" />
 </head>
 <body>
   <div class="app-shell">
@@ -28,6 +28,10 @@
         </div>
       </div>
       <div class="header-actions">
+        <button type="button" class="header-fridge-pill" id="headerFridgeBtn" title="冷蔵庫の中身を見る">
+          <span>🧊</span>
+          <span id="headerFridgeCount">0</span>
+        </button>
         <button type="button" class="header-sync-pill" id="syncBtn" title="最新データを取得">
           <svg id="syncIcon" class="sync-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span>更新</span>
@@ -116,6 +120,9 @@
 
         <div class="batch-status" id="batchStatus" hidden></div>
 
+        <!-- カテゴリ別件数バー（1タップ絞り込み） -->
+        <div class="fridge-cat-summary no-scrollbar" id="fridgeCatSummaryBar"></div>
+
         <!-- 検索＋すべて／食材／調味料 絞り込み -->
         <div class="fridge-filter-row">
           <div class="search-wrap" style="flex:1;">
@@ -130,7 +137,7 @@
         </div>
 
         <p class="helper-hint">
-          「あり」のものだけ表示中。<strong>1タップで「なし」＆買い物リストへ追加</strong>（初期設定・全品目編集は右上の <strong>● 設定</strong> から）。
+          <strong>食材名タップ → レシピ検索</strong> ／ 右端 <strong>✕</strong> で「なし」＆買い物リスト追加
         </p>
 
         <div id="fridgeChipsContainer" class="fridge-categories"></div>
@@ -254,12 +261,12 @@
             <div class="add-master-row">
               <input type="text" id="newMasterName" class="text-input" placeholder="例：ごぼう、オイスターソース" required />
               <select id="newMasterCategory" class="text-input select-cat">
-                <option value="肉・魚">肉・魚</option>
-                <option value="野菜・きのこ" selected>野菜・きのこ</option>
-                <option value="乳製品・卵">乳製品・卵</option>
-                <option value="豆腐・加工品">豆腐・加工品</option>
-                <option value="主食・乾物">主食・乾物</option>
-                <option value="調味料">調味料</option>
+                <option value="肉・魚">🥩 肉・魚</option>
+                <option value="卵・乳製品">🥚 卵・乳製品</option>
+                <option value="野菜" selected>🥬 野菜</option>
+                <option value="加工品">🧀 加工品</option>
+                <option value="主食・乾物">🍜 主食・乾物</option>
+                <option value="調味料">🧂 調味料</option>
               </select>
             </div>
             <button type="submit" class="btn-primary full">定番マスタに追加して「あり」にする</button>
@@ -269,7 +276,7 @@
         <div class="skill-prompt-section">
           <a href="./manual.html" target="_blank" rel="noopener" class="btn-secondary full" style="display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;margin-bottom:4px;">📖 使い方・取扱説明書を開く ↗</a>
           <p class="field-help" id="aiUsageStatusText" style="text-align:right;margin-top:6px;">本日のAI利用: -- / 15回</p>
-          <p class="field-help" style="text-align:right;margin-top:2px;">アプリバージョン: <strong>v6.2</strong></p>
+          <p class="field-help" style="text-align:right;margin-top:2px;">アプリバージョン: <strong>v6.3</strong></p>
         </div>
 
         <div class="skill-prompt-section">
@@ -475,7 +482,7 @@
       }
     });
   </script>
-  <script src="./app.js?v=40"></script>
+  <script src="./app.js?v=41"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -451,7 +451,7 @@ function syncCompletedTasksToInventory_() {
           };
         } else if (res.standardName) {
           const alias = (normalizeText_(res.rawTitle) !== normalizeText_(res.standardName)) ? res.rawTitle : '';
-          const addedRes = addMasterItem_(res.standardName, res.category || '野菜・きのこ', alias, true);
+          const addedRes = addMasterItem_(res.standardName, res.category || '野菜', alias, true);
           if (addedRes && addedRes.item) {
             autoCreated.push(addedRes.item.name);
             if (!addedRes.added) {

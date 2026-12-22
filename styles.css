@@ -684,6 +684,133 @@ button, label, a {
   color: #dc2626;
 }
 
+/* ============================================================
+   ヘッダー冷蔵庫ピル & 冷蔵庫色分けダッシュボード（v6.3）
+   ============================================================ */
+.header-fridge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid #bae6fd;
+  background: #f0f9ff;
+  color: #0369a1;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.header-fridge-pill.active {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.header-fridge-pill:active {
+  transform: scale(0.95);
+}
+
+.fridge-cat-summary {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+  margin-bottom: 6px;
+}
+
+.fridge-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fridge-cat-pill.active {
+  background: #1c1917;
+  border-color: #1c1917;
+  color: #ffffff;
+}
+
+.fridge-cat-pill .cat-cnt {
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+/* チップの2分割デザイン（左：レシピ検索 / 右：✕なし更新） */
+.fridge-chip.split-chip {
+  display: inline-flex;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.fridge-chip.split-chip .chip-name-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 7px 6px 7px 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.fridge-chip.split-chip .chip-del-btn {
+  border: none;
+  border-left: 1px solid rgba(0, 0, 0, 0.08);
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  padding: 0 10px 0 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fridge-chip.split-chip .chip-del-btn:active {
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+  opacity: 1;
+}
+
+/* カテゴリ別カラーテーマ */
+.fridge-accordion.cat-meat summary { background: #fff1f2; }
+.fridge-accordion.cat-meat .fridge-chip.split-chip { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
+
+.fridge-accordion.cat-egg summary { background: #fefce8; }
+.fridge-accordion.cat-egg .fridge-chip.split-chip { background: #fefce8; border-color: #fde68a; color: #854d0e; }
+
+.fridge-accordion.cat-veg summary { background: #f0fdf4; }
+.fridge-accordion.cat-veg .fridge-chip.split-chip { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+
+.fridge-accordion.cat-proc summary { background: #fff7ed; }
+.fridge-accordion.cat-proc .fridge-chip.split-chip { background: #fff7ed; border-color: #fed7aa; color: #9a3412; }
+
+.fridge-accordion.cat-staple summary { background: #faf5ef; }
+.fridge-accordion.cat-staple .fridge-chip.split-chip { background: #f5f0e6; border-color: #e7d8c3; color: #78350f; }
+
+.fridge-accordion.cat-season summary { background: #f1f5f9; }
+.fridge-accordion.cat-season .fridge-chip.split-chip { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+
 .grid-card-body {
   padding: 8px 10px 10px;
   display: flex;

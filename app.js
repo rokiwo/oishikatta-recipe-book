@@ -65,15 +65,31 @@
 
   const CATEGORY_ORDER = [
     '肉・魚',
-    '野菜・きのこ',
-    '乳製品・卵',
-    '豆腐・加工品',
+    '卵・乳製品',
+    '野菜',
+    '加工品',
     '主食・乾物',
-    '調味料',
-    '調味料・その他'
+    '調味料'
   ];
 
   const SEASONING_CATEGORIES = new Set(['調味料', '調味料・その他']);
+
+  const PROCESSED_FOOD_RE = /豆腐|とうふ|木綿|絹ごし|厚揚げ|油揚げ|納豆|キムチ|梅干し|うめぼし|こんにゃく|しらたき|糸こんにゃく|ちくわ|かまぼこ|かにかま|カニカマ|ウインナー|ソーセージ|ハム|ベーコン|はんぺん|つみれ|さつま揚げ|ツナ|鯖缶|サバ缶|鮭フレーク|漬け物|漬物|たくあん/;
+
+  function normalizeCategoryName(rawCat, itemName) {
+    const nameStr = String(itemName || '').trim();
+    if (nameStr && PROCESSED_FOOD_RE.test(nameStr)) {
+      return '加工品';
+    }
+    const c = String(rawCat || '').trim();
+    if (c === '肉・魚') return '肉・魚';
+    if (c === '卵・乳製品' || c === '乳製品・卵') return '卵・乳製品';
+    if (c === '野菜' || c === '野菜・きのこ') return '野菜';
+    if (c === '加工品' || c === '豆腐・加工品') return '加工品';
+    if (c === '主食・乾物') return '主食・乾物';
+    if (c === '調味料' || c === '調味料・その他') return '調味料';
+    return nameStr ? guessIngredientCategory(nameStr) : '野菜';
+  }
 
   // ============================================================
   // デモデータ（GAS URL 未設定時の動作確認用）
@@ -160,12 +176,20 @@
   // ============================================================
   const CATEGORY_ICONS = {
     '肉・魚': '🥩',
-    '野菜・きのこ': '🥬',
-    '乳製品・卵': '🥚',
-    '豆腐・加工品': '🧈',
-    '主食・乾物': '🍚',
-    '調味料': '🧂',
-    '調味料・その他': '🧂'
+    '卵・乳製品': '🥚',
+    '野菜': '🥬',
+    '加工品': '🧀',
+    '主食・乾物': '🍜',
+    '調味料': '🧂'
+  };
+
+  const CATEGORY_THEME = {
+    '肉・魚': 'cat-meat',
+    '卵・乳製品': 'cat-egg',
+    '野菜': 'cat-veg',
+    '加工品': 'cat-proc',
+    '主食・乾物': 'cat-staple',
+    '調味料': 'cat-season'
   };
 
   let settings = loadSettings();
@@ -174,9 +198,11 @@
   let catalogCategory = 'すべて';
   let readyCategory = 'すべて';
   let fridgeKindFilter = 'all'; // 'all' | 'food' | 'seasoning'
+  let fridgeSelectedCategory = 'すべて';
   let settingsFridgeKindFilter = 'all'; // 'all' | 'food' | 'seasoning'
-  const openFridgeCats = new Set(); // 初期は全カテゴリ閉じた状態
-  const openRestockCats = new Set(); // 初期は全カテゴリ閉じた状態
+  // 食材5カテゴリは最初から開いて一覧性アップ、調味料だけ初期折りたたみ
+  const openFridgeCats = new Set(['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物']);
+  const openRestockCats = new Set(); // 設定内は初期閉じた状態
   const pendingStockUpdates = new Map(); // { ingredientId -> { ingredientId, status, updatedAt } }
   let batchTimer = null;
   let isFlushingBatch = false;
@@ -1196,22 +1222,22 @@
 
   function guessIngredientCategory(name) {
     const s = String(name || '');
-    if (/ソース|たれ|タレ|オイル|油|だし|ダシ|スープ|酢|ポン酢|つゆ|味噌|みそ|しょうゆ|醤油|みりん|酒|砂糖|塩|こしょう|胡椒|コショウ|ペッパー|粉|マヨ|ケチャップ|ドレッシング|ごま|ゴマ|わさび|からし|七味|スパイス|ハーブ|コンソメ|コチュジャン|豆板醤/.test(s)) {
+    if (/ソース|たれ|タレ|オイル|油|だし|ダシ|スープ|酢|ポン酢|つゆ|味噌|みそ|しょうゆ|醤油|みりん|酒|砂糖|塩|こしょう|胡椒|コショウ|ペッパー|粉|マヨ|ケチャップ|ドレッシング|ごま|ゴマ|わさび|からし|マスタード|七味|スパイス|ハーブ|コンソメ|コチュジャン|豆板醤|チューブ/.test(s)) {
       return '調味料';
     }
-    if (/肉|豚|鶏|牛|ささみ|ひき|挽き|鮭|さけ|サケ|サバ|さば|魚|マグロ|えび|海老|いか|たこ|タコ|貝|あさり|しらす|明太|たらこ|ツナ/.test(s)) {
+    if (PROCESSED_FOOD_RE.test(s)) {
+      return '加工品';
+    }
+    if (/肉|豚|鶏|牛|ささみ|ひき|挽き|鮭|さけ|サケ|サバ|さば|魚|マグロ|えび|海老|いか|たこ|タコ|貝|あさり|しらす|明太|たらこ/.test(s)) {
       return '肉・魚';
     }
-    if (/卵|たまご|牛乳|ミルク|チーズ|バター|ヨーグルト|クリーム/.test(s)) {
-      return '乳製品・卵';
+    if (/卵|たまご|玉子|牛乳|ミルク|チーズ|バター|ヨーグルト|クリーム|マーガリン/.test(s)) {
+      return '卵・乳製品';
     }
-    if (/豆腐|厚揚げ|油揚げ|納豆|ベーコン|ウインナー|ソーセージ|ハム|ちくわ|かまぼこ|カニカマ|こんにゃく/.test(s)) {
-      return '豆腐・加工品';
-    }
-    if (/米|パン|うどん|そば|パスタ|スパゲッティ|麺|ラーメン|海苔|のり|昆布|わかめ|ひじき|春雨/.test(s)) {
+    if (/米|パン|うどん|そば|パスタ|スパゲッティ|麺|ラーメン|海苔|のり|昆布|わかめ|ひじき|春雨|マロニー|餅|もち/.test(s)) {
       return '主食・乾物';
     }
-    return '野菜・きのこ';
+    return '野菜';
   }
 
   function handleFridgeVoiceResult(transcript, options = {}) {
@@ -1735,6 +1761,9 @@
     const readyFridgeBadge = document.getElementById('readyFridgeBadge');
     if (readyFridgeBadge) readyFridgeBadge.textContent = String(inStockCount);
 
+    const headerFridgeCount = document.getElementById('headerFridgeCount');
+    if (headerFridgeCount) headerFridgeCount.textContent = String(inStockCount);
+
     const sBadge = document.getElementById('navShoppingCount');
     if (sBadge) {
       sBadge.textContent = String(activeTaskCount);
@@ -2017,26 +2046,77 @@
     }
   }
 
+  function jumpToRecipeSearchByIngredient(ingredientName) {
+    const searchEl = document.getElementById('catalogSearchInput');
+    if (searchEl) searchEl.value = ingredientName;
+    catalogCategory = 'すべて';
+    switchTab('catalog');
+    renderCatalogTab();
+    showToast(`「${ingredientName}」を使うレシピを表示中`);
+  }
+
   function renderFridgeInStockList(q) {
     const container = document.getElementById('fridgeChipsContainer');
+    const summaryBar = document.getElementById('fridgeCatSummaryBar');
     container.innerHTML = '';
 
-    const inStockItems = state.inventory.filter(i => {
-      if (!i.inStock || !matchesFridgeKindFilter(i)) return false;
+    const allInStock = state.inventory.filter(i => i.inStock && matchesFridgeKindFilter(i));
+
+    // カテゴリ別件数サマリーバー描画
+    if (summaryBar) {
+      const counts = new Map();
+      allInStock.forEach(item => {
+        const c = normalizeCategoryName(item.category, item.name);
+        counts.set(c, (counts.get(c) || 0) + 1);
+      });
+      if (fridgeSelectedCategory !== 'すべて' && !counts.has(fridgeSelectedCategory)) {
+        fridgeSelectedCategory = 'すべて';
+      }
+      summaryBar.innerHTML = '';
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = 'fridge-cat-pill' + (fridgeSelectedCategory === 'すべて' ? ' active' : '');
+      allBtn.innerHTML = `<span>すべて</span><span class="cat-cnt">${allInStock.length}</span>`;
+      allBtn.addEventListener('click', () => {
+        fridgeSelectedCategory = 'すべて';
+        renderFridgeTab();
+      });
+      summaryBar.appendChild(allBtn);
+
+      CATEGORY_ORDER.forEach(cat => {
+        const cnt = counts.get(cat) || 0;
+        if (cnt === 0) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'fridge-cat-pill' + (fridgeSelectedCategory === cat ? ' active' : '');
+        btn.innerHTML = `<span>${CATEGORY_ICONS[cat] || '📦'} ${escapeHtml(cat)}</span><span class="cat-cnt">${cnt}</span>`;
+        btn.addEventListener('click', () => {
+          fridgeSelectedCategory = (fridgeSelectedCategory === cat) ? 'すべて' : cat;
+          if (fridgeSelectedCategory !== 'すべて') openFridgeCats.add(cat);
+          renderFridgeTab();
+        });
+        summaryBar.appendChild(btn);
+      });
+    }
+
+    const inStockItems = allInStock.filter(i => {
+      const cat = normalizeCategoryName(i.category, i.name);
+      if (fridgeSelectedCategory !== 'すべて' && cat !== fridgeSelectedCategory) return false;
       if (!q) return true;
       return normalizeText(i.name).includes(q) || (i.aliases || []).some(a => normalizeText(a).includes(q));
     });
 
     if (inStockItems.length === 0) {
       const kindLabel = fridgeKindFilter === 'food' ? '食材' : fridgeKindFilter === 'seasoning' ? '調味料' : '定番食材・調味料';
-      container.innerHTML = `<div class="empty-state">${q ? '検索条件に一致する「あり」食材はありません。' : `「あり」の${kindLabel}がありません。`}<br>上の「追加・編集」または「🎤 音声登録」から追加できます。</div>`;
+      container.innerHTML = `<div class="empty-state">${q ? '検索条件に一致する「あり」食材はありません。' : `「あり」の${kindLabel}がありません。`}<br>上の「📷 レシート」や「🎤 音声登録」から追加できます。</div>`;
       return;
     }
 
     const grouped = new Map();
     inStockItems.forEach(item => {
-      if (!grouped.has(item.category)) grouped.set(item.category, []);
-      grouped.get(item.category).push(item);
+      const cat = normalizeCategoryName(item.category, item.name);
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(item);
     });
 
     const cats = CATEGORY_ORDER.filter(c => grouped.has(c))
@@ -2045,10 +2125,11 @@
     cats.forEach(cat => {
       const items = grouped.get(cat);
       const acc = document.createElement('details');
-      acc.className = 'fridge-accordion';
-      acc.open = Boolean(q) || openFridgeCats.has(cat);
+      const themeClass = CATEGORY_THEME[cat] || '';
+      acc.className = 'fridge-accordion' + (themeClass ? ' ' + themeClass : '');
+      acc.open = Boolean(q) || fridgeSelectedCategory !== 'すべて' || openFridgeCats.has(cat);
       acc.addEventListener('toggle', () => {
-        if (!q) {
+        if (!q && fridgeSelectedCategory === 'すべて') {
           if (acc.open) openFridgeCats.add(cat);
           else openFridgeCats.delete(cat);
         }
@@ -2065,11 +2146,29 @@
       const grid = document.createElement('div');
       grid.className = 'chip-grid';
       items.forEach(item => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'fridge-chip';
-        chip.innerHTML = `<span>${escapeHtml(item.name)}</span><span class="chip-x">✕</span>`;
-        chip.addEventListener('click', () => markOutOfStockWithAutoTask(item.id));
+        const chip = document.createElement('div');
+        chip.className = 'fridge-chip split-chip';
+
+        const nameBtn = document.createElement('button');
+        nameBtn.type = 'button';
+        nameBtn.className = 'chip-name-btn';
+        nameBtn.textContent = item.name;
+        nameBtn.title = `「${item.name}」を使うレシピを検索`;
+        nameBtn.addEventListener('click', () => jumpToRecipeSearchByIngredient(item.name));
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'chip-del-btn';
+        delBtn.textContent = '✕';
+        delBtn.title = `「${item.name}」をなしにして買い物リストへ追加`;
+        delBtn.setAttribute('aria-label', `${item.name}をなしにする`);
+        delBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          markOutOfStockWithAutoTask(item.id);
+        });
+
+        chip.appendChild(nameBtn);
+        chip.appendChild(delBtn);
         grid.appendChild(chip);
       });
       acc.appendChild(grid);
@@ -2103,8 +2202,9 @@
 
     const grouped = new Map();
     filtered.forEach(item => {
-      if (!grouped.has(item.category)) grouped.set(item.category, []);
-      grouped.get(item.category).push(item);
+      const cat = normalizeCategoryName(item.category, item.name);
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(item);
     });
 
     const cats = CATEGORY_ORDER.filter(c => grouped.has(c))
@@ -2768,19 +2868,22 @@
     if (titleEl) titleEl.textContent = '🧾 レシート確認・編集して登録';
 
     const items = Array.isArray(resp.items) ? resp.items : [];
-    const cats = ['肉・魚', '野菜・きのこ', '乳製品・卵', '豆腐・加工品', '主食・乾物', '調味料'];
+    const cats = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
 
-    const renderRow = (it, idx) => `
+    const renderRow = (it, idx) => {
+      const normCat = normalizeCategoryName(it.category, it.name);
+      return `
       <div class="receipt-review-row" data-row-idx="${idx}">
         <input type="checkbox" class="rv-chk" checked />
         <input type="text" class="text-input rv-name" value="${escapeHtml(it.name || '')}" placeholder="食材・調味料名" />
         <select class="text-input rv-cat">
-          ${cats.map(c => `<option value="${c}"${c === (it.category || '野菜・きのこ') ? ' selected' : ''}>${c}</option>`).join('')}
+          ${cats.map(c => `<option value="${c}"${c === normCat ? ' selected' : ''}>${c}</option>`).join('')}
         </select>
         <input type="hidden" class="rv-id" value="${escapeHtml(it.existingId || '')}" />
         <input type="hidden" class="rv-raw" value="${escapeHtml(it.receiptText || '')}" />
       </div>
     `;
+    };
 
     bodyEl.innerHTML = `
       <p class="field-help" style="margin-bottom:8px;">
@@ -2918,6 +3021,8 @@
     document.querySelectorAll('.nav-btn').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.tab === tabName);
     });
+    const headerFridgeBtn = document.getElementById('headerFridgeBtn');
+    if (headerFridgeBtn) headerFridgeBtn.classList.toggle('active', tabName === 'fridge');
     const titles = { catalog: 'レシピ一覧', recipes: '作れるレシピ', fridge: '冷蔵庫', shopping: '買い物' };
     document.getElementById('headerTitle').textContent = titles[tabName] || 'レシピ一覧';
     if (tabName === 'catalog' || tabName === 'recipes') {
@@ -2941,6 +3046,13 @@
     document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
+
+    const headerFridgeBtn = document.getElementById('headerFridgeBtn');
+    if (headerFridgeBtn) {
+      headerFridgeBtn.addEventListener('click', () => {
+        switchTab(currentTab === 'fridge' ? 'catalog' : 'fridge');
+      });
+    }
 
     document.getElementById('syncBtn').addEventListener('click', () => syncAllFromServer({ fetchRecipes: true }));
     document.getElementById('settingsBtn').addEventListener('click', openSettingsSheet);
