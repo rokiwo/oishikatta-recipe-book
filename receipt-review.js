@@ -4,7 +4,7 @@
   const SETTINGS_KEY = 'oishikattaFridge.settings.v1';
   const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbyY3xqAnhJdvk9gd8Tf1ZU36cp_764ChF9tW7ZGlg8jK5a6y8-9Ssi4EcfB5UfA_dfBCQ/exec';
   const DEFAULT_PASSCODE = 'fridge2026';
-  const FRIDGE_CATEGORIES = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
+  const FRIDGE_CATEGORIES = ['肉', '魚', '卵', '乳製品', '野菜', '加工品', '主食', '乾物', '調味料'];
 
   function getSettings() {
     try {
@@ -120,6 +120,8 @@
   let batches = [];
   let openTasks = [];
   let isBusy = false;
+  let discardConfirmBatchId = '';
+  let discardConfirmTimer = null;
   let bannerEl = null;
   let modalEl = null;
 
@@ -196,7 +198,18 @@
   async function handleDiscard(bIdx) {
     const b = batches[bIdx];
     if (!b || isBusy) return;
-    if (!window.confirm('このレシートの在庫・ToDo確認待ちを破棄しますか？（家計簿側の確認待ちには影響しません）')) return;
+    if (discardConfirmBatchId !== b.batchId) {
+      discardConfirmBatchId = b.batchId;
+      clearTimeout(discardConfirmTimer);
+      discardConfirmTimer = setTimeout(() => {
+        discardConfirmBatchId = '';
+        renderModal();
+      }, 4000);
+      renderModal();
+      return;
+    }
+    discardConfirmBatchId = '';
+    clearTimeout(discardConfirmTimer);
     isBusy = true;
     renderModal();
     try {
@@ -263,7 +276,7 @@
         '<div class="rr-todo-list"></div>' +
         '<div class="rr-actions">' +
           '<button type="button" class="rr-btn rr-btn-success" style="flex:2;" ' + (isBusy ? 'disabled' : '') + '>✅ 在庫＆ToDoに反映する</button>' +
-          '<button type="button" class="rr-btn rr-btn-danger" style="flex:1;" ' + (isBusy ? 'disabled' : '') + '>🗑️ 破棄</button>' +
+          '<button type="button" class="rr-btn rr-btn-danger" style="flex:1;' + (discardConfirmBatchId === b.batchId ? 'background:#DC2626;color:#fff;' : '') + '" ' + (isBusy ? 'disabled' : '') + '>' + (discardConfirmBatchId === b.batchId ? '本当に破棄？' : '🗑️ 破棄') + '</button>' +
         '</div>';
 
       const fWrap = card.querySelector('.rr-fridge-list');

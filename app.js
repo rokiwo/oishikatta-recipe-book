@@ -64,30 +64,37 @@
   ].join('\n');
 
   const CATEGORY_ORDER = [
-    '肉・魚',
-    '卵・乳製品',
+    '肉',
+    '魚',
+    '卵',
+    '乳製品',
     '野菜',
     '加工品',
-    '主食・乾物',
+    '主食',
+    '乾物',
     '調味料'
   ];
 
   const SEASONING_CATEGORIES = new Set(['調味料', '調味料・その他']);
+  const FISH_ITEM_RE = /鮭|さけ|サケ|サバ|さば|魚|マグロ|まぐろ|ぶり|ブリ|タラ|たら|アジ|あじ|イワシ|いわし|サンマ|さんま|タイ|鯛|えび|エビ|海老|いか|イカ|たこ|タコ|貝|あさり|しじみ|ほたて|ホタテ|しらす|明太|たらこ|かつお|カツオ|うなぎ|サーモン|シシャモ|ししゃも/;
+  const EGG_ITEM_RE = /卵|たまご|玉子|うずら/;
+  const DRY_ITEM_RE = /海苔|のり|ノリ|昆布|こんぶ|わかめ|ワカメ|ひじき|春雨|マロニー|かつお節|鰹節|ごま|ゴマ|干し|切り干し|乾燥|高野豆腐|麩|ふ|きくらげ|片栗粉|小麦粉|パン粉/;
 
   const PROCESSED_FOOD_RE = /豆腐|とうふ|木綿|絹ごし|厚揚げ|油揚げ|納豆|キムチ|梅干し|うめぼし|こんにゃく|しらたき|糸こんにゃく|ちくわ|かまぼこ|かにかま|カニカマ|ウインナー|ソーセージ|ハム|ベーコン|はんぺん|つみれ|さつま揚げ|ツナ|鯖缶|サバ缶|鮭フレーク|漬け物|漬物|たくあん/;
 
   function normalizeCategoryName(rawCat, itemName) {
     const nameStr = String(itemName || '').trim();
-    if (nameStr && PROCESSED_FOOD_RE.test(nameStr)) {
-      return '加工品';
-    }
     const c = String(rawCat || '').trim();
-    if (c === '肉・魚') return '肉・魚';
-    if (c === '卵・乳製品' || c === '乳製品・卵') return '卵・乳製品';
-    if (c === '野菜' || c === '野菜・きのこ') return '野菜';
-    if (c === '加工品' || c === '豆腐・加工品') return '加工品';
-    if (c === '主食・乾物') return '主食・乾物';
-    if (c === '調味料' || c === '調味料・その他') return '調味料';
+    // 新しい9カテゴリが明示設定されている場合はユーザーの割り振りをそのまま尊重する
+    if (CATEGORY_ORDER.includes(c)) return c;
+    // 旧カテゴリ名からの後方互換自動振り分け
+    if (c === '肉・魚') return (nameStr && FISH_ITEM_RE.test(nameStr)) ? '魚' : '肉';
+    if (c === '卵・乳製品' || c === '乳製品・卵') return (nameStr && EGG_ITEM_RE.test(nameStr)) ? '卵' : '乳製品';
+    if (c === '野菜・きのこ') return '野菜';
+    if (c === '豆腐・加工品') return '加工品';
+    if (c === '主食・乾物') return (nameStr && DRY_ITEM_RE.test(nameStr)) ? '乾物' : '主食';
+    if (c === '調味料・その他') return '調味料';
+    if (nameStr && PROCESSED_FOOD_RE.test(nameStr)) return '加工品';
     return nameStr ? guessIngredientCategory(nameStr) : '野菜';
   }
 
@@ -175,20 +182,26 @@
   // アプリ状態
   // ============================================================
   const CATEGORY_ICONS = {
-    '肉・魚': '🥩',
-    '卵・乳製品': '🥚',
+    '肉': '🥩',
+    '魚': '🐟',
+    '卵': '🥚',
+    '乳製品': '🥛',
     '野菜': '🥬',
     '加工品': '🧀',
-    '主食・乾物': '🍜',
+    '主食': '🍚',
+    '乾物': '🌿',
     '調味料': '🧂'
   };
 
   const CATEGORY_THEME = {
-    '肉・魚': 'cat-meat',
-    '卵・乳製品': 'cat-egg',
+    '肉': 'cat-meat',
+    '魚': 'cat-meat',
+    '卵': 'cat-egg',
+    '乳製品': 'cat-egg',
     '野菜': 'cat-veg',
     '加工品': 'cat-proc',
-    '主食・乾物': 'cat-staple',
+    '主食': 'cat-staple',
+    '乾物': 'cat-staple',
     '調味料': 'cat-season'
   };
 
@@ -200,8 +213,8 @@
   let fridgeKindFilter = 'all'; // 'all' | 'food' | 'seasoning'
   let fridgeSelectedCategory = 'すべて';
   let settingsFridgeKindFilter = 'all'; // 'all' | 'food' | 'seasoning'
-  // 食材5カテゴリは最初から開いて一覧性アップ、調味料だけ初期折りたたみ
-  const openFridgeCats = new Set(['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物']);
+  // 食材カテゴリは最初から開いて一覧性アップ、調味料だけ初期折りたたみ
+  const openFridgeCats = new Set(['肉', '魚', '卵', '乳製品', '野菜', '加工品', '主食', '乾物']);
   const openRestockCats = new Set(); // 設定内は初期閉じた状態
   const pendingStockUpdates = new Map(); // { ingredientId -> { ingredientId, status, updatedAt } }
   let batchTimer = null;
@@ -1241,20 +1254,29 @@
 
   function guessIngredientCategory(name) {
     const s = String(name || '');
-    if (/ソース|たれ|タレ|オイル|油|だし|ダシ|スープ|酢|ポン酢|つゆ|味噌|みそ|しょうゆ|醤油|みりん|酒|砂糖|塩|こしょう|胡椒|コショウ|ペッパー|粉|マヨ|ケチャップ|ドレッシング|ごま|ゴマ|わさび|からし|マスタード|七味|スパイス|ハーブ|コンソメ|コチュジャン|豆板醤|チューブ/.test(s)) {
+    if (/ソース|たれ|タレ|オイル|油|だし|ダシ|スープ|酢|ポン酢|つゆ|味噌|みそ|しょうゆ|醤油|みりん|酒|砂糖|塩|こしょう|胡椒|コショウ|ペッパー|マヨ|ケチャップ|ドレッシング|わさび|からし|マスタード|七味|スパイス|ハーブ|コンソメ|コチュジャン|豆板醤|チューブ/.test(s)) {
       return '調味料';
     }
     if (PROCESSED_FOOD_RE.test(s)) {
       return '加工品';
     }
-    if (/肉|豚|鶏|牛|ささみ|ひき|挽き|鮭|さけ|サケ|サバ|さば|魚|マグロ|えび|海老|いか|たこ|タコ|貝|あさり|しらす|明太|たらこ/.test(s)) {
-      return '肉・魚';
+    if (FISH_ITEM_RE.test(s)) {
+      return '魚';
     }
-    if (/卵|たまご|玉子|牛乳|ミルク|チーズ|バター|ヨーグルト|クリーム|マーガリン/.test(s)) {
-      return '卵・乳製品';
+    if (/肉|豚|鶏|牛|ささみ|ひき|挽き|ミンチ|レバー|手羽|ロース|バラ|もも|むね/.test(s)) {
+      return '肉';
     }
-    if (/米|パン|うどん|そば|パスタ|スパゲッティ|麺|ラーメン|海苔|のり|昆布|わかめ|ひじき|春雨|マロニー|餅|もち/.test(s)) {
-      return '主食・乾物';
+    if (EGG_ITEM_RE.test(s)) {
+      return '卵';
+    }
+    if (/牛乳|ミルク|チーズ|バター|ヨーグルト|クリーム|マーガリン/.test(s)) {
+      return '乳製品';
+    }
+    if (DRY_ITEM_RE.test(s)) {
+      return '乾物';
+    }
+    if (/米|パン|うどん|そば|パスタ|スパゲッティ|麺|ラーメン|餅|もち|お好み焼き粉|ホットケーキ/.test(s)) {
+      return '主食';
     }
     return '野菜';
   }
@@ -2212,6 +2234,18 @@
         nameBtn.title = `「${item.name}」を使うレシピを検索`;
         nameBtn.addEventListener('click', () => jumpToRecipeSearchByIngredient(item.name));
 
+        const catEditBtn = document.createElement('button');
+        catEditBtn.type = 'button';
+        catEditBtn.className = 'chip-del-btn';
+        catEditBtn.style.cssText = 'font-size:11px;opacity:0.75;padding:0 5px;';
+        catEditBtn.textContent = '🏷️';
+        catEditBtn.title = `「${item.name}」のカテゴリを変更`;
+        catEditBtn.setAttribute('aria-label', `${item.name}のカテゴリを変更`);
+        catEditBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openCategoryPickerForItem(item);
+        });
+
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
         delBtn.className = 'chip-del-btn';
@@ -2224,12 +2258,74 @@
         });
 
         chip.appendChild(nameBtn);
+        chip.appendChild(catEditBtn);
         chip.appendChild(delBtn);
         grid.appendChild(chip);
       });
       acc.appendChild(grid);
       container.appendChild(acc);
     });
+  }
+
+  function openCategoryPickerForItem(item) {
+    let picker = document.getElementById('catEditPickerModal');
+    if (!picker) {
+      picker = document.createElement('div');
+      picker.id = 'catEditPickerModal';
+      picker.style.cssText = 'position:fixed;inset:0;z-index:110;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+      picker.addEventListener('click', (e) => {
+        if (e.target === picker) picker.style.display = 'none';
+      });
+      document.body.appendChild(picker);
+    }
+    const curCat = normalizeCategoryName(item.category, item.name);
+    const btnsHtml = CATEGORY_ORDER.map(c => {
+      const isCur = c === curCat;
+      return `<button type="button" data-pick-cat="${escapeHtml(c)}" style="padding:10px 8px;border-radius:10px;border:2px solid ${isCur ? '#2563EB' : '#E2E8F0'};background:${isCur ? '#EFF6FF' : '#fff'};font-size:13px;font-weight:800;cursor:pointer;color:#0F172A;">${CATEGORY_ICONS[c] || '📦'} ${escapeHtml(c)}</button>`;
+    }).join('');
+
+    picker.innerHTML = `
+      <div style="background:#fff;border-radius:18px;padding:16px;width:100%;max-width:340px;box-shadow:0 18px 40px rgba(0,0,0,0.25);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <strong style="font-size:14px;">🏷️ 「${escapeHtml(item.name)}」のカテゴリ変更</strong>
+          <button type="button" id="closeCatPickerBtn" style="border:none;background:#F1F5F9;border-radius:999px;width:30px;height:30px;font-weight:900;cursor:pointer;">✕</button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">${btnsHtml}</div>
+      </div>
+    `;
+    picker.style.display = 'flex';
+    picker.querySelector('#closeCatPickerBtn').onclick = () => { picker.style.display = 'none'; };
+    picker.querySelectorAll('[data-pick-cat]').forEach(btn => {
+      btn.onclick = () => {
+        const nextCat = btn.getAttribute('data-pick-cat');
+        picker.style.display = 'none';
+        if (nextCat && nextCat !== curCat) {
+          changeMasterItemCategory(item.id, nextCat);
+        }
+      };
+    });
+  }
+
+  async function changeMasterItemCategory(ingredientId, newCat) {
+    const target = state.inventory.find(i => i.id === ingredientId);
+    if (!target) return;
+    const prevCat = target.category;
+    target.category = newCat;
+    target.isPerishable = !SEASONING_CATEGORIES.has(newCat) && newCat !== '主食' && newCat !== '乾物';
+    openFridgeCats.add(newCat);
+    saveCache();
+    renderAll();
+    showToast(`「${target.name}」を「${newCat}」へ移動しました`);
+
+    if (!isLiveMode() || String(ingredientId).startsWith('TMP_')) return;
+    try {
+      await apiPost('updateMasterCategory', { ingredientId, category: newCat });
+    } catch (err) {
+      target.category = prevCat;
+      saveCache();
+      renderAll();
+      showToast('カテゴリ変更の保存に失敗: ' + err.message);
+    }
   }
 
   function renderRestockGrid() {

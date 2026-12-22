@@ -35,8 +35,10 @@ const STOCK_STATUS = {
 
 // 生鮮カテゴリ（Phase 3 の7日間未更新リセット対象）
 const PERISHABLE_CATEGORIES = [
-  '肉・魚',
-  '卵・乳製品',
+  '肉',
+  '魚',
+  '卵',
+  '乳製品',
   '野菜',
   '加工品'
 ];

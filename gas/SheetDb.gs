@@ -475,6 +475,44 @@ function appendAliasIfNeeded_(ingredientId, rawAlias) {
 }
 
 /**
+ * 既存食材マスタのカテゴリを変更する（ユーザー手動割り振り用）
+ */
+function updateMasterCategory_(ingredientId, newCategory) {
+  const id = String(ingredientId || '').trim();
+  const cat = String(newCategory || '').trim();
+  if (!id) throw new Error('ingredientId が必要です。');
+  if (!cat) throw new Error('カテゴリを指定してください。');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    if (!sheet || sheet.getLastRow() < 2) {
+      throw new Error('食材マスタが見つかりません。');
+    }
+    const vals = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+    for (let i = 0; i < vals.length; i++) {
+      if (String(vals[i][0] || '').trim() !== id) continue;
+      sheet.getRange(i + 2, 3).setValue(cat);
+      SpreadsheetApp.flush();
+      invalidateRequestMasterCache_();
+      return {
+        ingredientId: id,
+        name: String(vals[i][1] || '').trim(),
+        category: cat,
+        isPerishable: PERISHABLE_CATEGORIES.indexOf(cat) !== -1
+      };
+    }
+    throw new Error('指定された食材IDが見つかりません: ' + id);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * 文字列正規化（カタカナ→ひらがな自動統一＋漢字・調味料の表記ゆれを完全吸収）
  */
 const GAS_INGREDIENT_SYNONYMS = [

@@ -15,7 +15,7 @@ function getActiveGeminiModel_(overrideModel) {
   return getConfig_().geminiModel || DEFAULT_GEMINI_MODEL;
 }
 
-const VALID_MASTER_CATEGORIES = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
+const VALID_MASTER_CATEGORIES = ['肉', '魚', '卵', '乳製品', '野菜', '加工品', '主食', '乾物', '調味料'];
 
 function hasGeminiApiKey_() {
   return Boolean(getConfig_().geminiApiKey);

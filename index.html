@@ -262,11 +262,14 @@
             <div class="add-master-row">
               <input type="text" id="newMasterName" class="text-input" placeholder="例：ごぼう、オイスターソース" required />
               <select id="newMasterCategory" class="text-input select-cat">
-                <option value="肉・魚">🥩 肉・魚</option>
-                <option value="卵・乳製品">🥚 卵・乳製品</option>
+                <option value="肉">🥩 肉</option>
+                <option value="魚">🐟 魚</option>
+                <option value="卵">🥚 卵</option>
+                <option value="乳製品">🥛 乳製品</option>
                 <option value="野菜" selected>🥬 野菜</option>
                 <option value="加工品">🧀 加工品</option>
-                <option value="主食・乾物">🍜 主食・乾物</option>
+                <option value="主食">🍚 主食</option>
+                <option value="乾物">🌿 乾物</option>
                 <option value="調味料">🧂 調味料</option>
               </select>
             </div>
@@ -483,8 +486,8 @@
       }
     });
   </script>
-  <script src="./app.js?v=42"></script>
-  <script src="./receipt-review.js?v=1"></script>
+  <script src="./app.js?v=43"></script>
+  <script src="./receipt-review.js?v=2"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

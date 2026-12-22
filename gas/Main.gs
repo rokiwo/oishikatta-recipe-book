@@ -477,6 +477,16 @@ function handlePostAction_(body) {
     };
   }
 
+  // 11c. 既存食材のカテゴリを変更（間違って登録された食材の割り振り直し用）
+  if (action === 'updateMasterCategory') {
+    const res = updateMasterCategory_(body.ingredientId || '', body.category || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
   // 12. レシート複数枚一括解析＆一時保存（確認待ちキューへ保存）
   if (action === 'analyzeReceiptsBatch') {
     const res = analyzeReceiptsBatch_(body.images || [], body.owner || '');
