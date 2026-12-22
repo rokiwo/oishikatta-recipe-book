@@ -26,9 +26,23 @@ function doGet(e) {
 
     if (action === 'bootstrap') {
       const shouldSync = params.syncTasks === '1' || params.syncTasks === 'true';
+      const wantCompleted = params.includeCompleted === '1' || params.includeCompleted === 'true';
       const syncResult = shouldSync ? syncCompletedTasksToInventory_() : null;
       const inventory = getInventoryJoined_();
-      const tasks = listTasks_(params.includeCompleted === '1');
+      let tasks;
+      if (syncResult && syncResult._taskData) {
+        const td = syncResult._taskData;
+        tasks = {
+          taskListId: td.taskListId,
+          taskListTitle: td.taskListTitle,
+          items: wantCompleted
+            ? td.items
+            : td.items.filter(function (t) { return !t.completed; })
+        };
+        delete syncResult._taskData;
+      } else {
+        tasks = listTasks_(wantCompleted);
+      }
       const recipeExtensions = getRecipeExtensions_();
       return jsonResponse_({
         status: 'ok',
@@ -199,6 +213,7 @@ function handlePostAction_(body) {
   // 6. 完了済みToDoタスクを走査して在庫「あり」を同期（起動時・定期トリガー共用）
   if (action === 'syncCompletedTasks') {
     const syncRes = syncCompletedTasksToInventory_();
+    if (syncRes && syncRes._taskData) delete syncRes._taskData;
     return {
       status: 'ok',
       version: APP_VERSION,

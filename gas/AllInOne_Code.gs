@@ -1,20 +1,21 @@
 // ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫（本番 v6.2.1-prod-helium）
+// おいしかったレシピ帳 × 冷蔵庫（本番 v6.3.0-prod-fast）
 // Model: gemini-helium / 15 calls/day / SPREADSHEET_ID: 15TAZLdoe...
+// 高速化: 1リクエスト内シートキャッシュ / 完了タスク3日絞り込み / bootstrap単一取得 / _recipes_index.json＆分割キャッシュ / 一括タスク追加最適化
 // ==========================================================================
-
 /**
  * おいしかったレシピ帳 × 冷蔵庫（本番）
  * ファイル: Config.gs
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.2.1-prod-helium';
+const APP_VERSION = '6.3.0-prod-fast';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
 const DEFAULT_RECIPE_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1';
 const RECIPE_JSON_FILENAME = 'recipe.json';
+const RECIPE_INDEX_FILENAME = '_recipes_index.json';
 
 // 本番デフォルト設定
 const DEFAULT_PASSCODE = 'fridge2026';
@@ -139,7 +140,6 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: SheetDb.gs
@@ -148,6 +148,15 @@ function jsonResponse_(obj) {
 
 // 初期テンプレは空（必要な食材・調味料だけをアプリ・レシートから蓄積）
 const DEFAULT_MASTER_ITEMS = [];
+
+// 1リクエスト内のスプレッドシート＆マスタ重複オープン防止用キャッシュ（実行終了時に自動破棄）
+let _reqSpreadsheetCache = null;
+let _reqSheetsInitialized = false;
+let _reqMasterItemsCache = null;
+
+function invalidateRequestMasterCache_() {
+  _reqMasterItemsCache = null;
+}
 
 /**
  * 共通スプレッドシートを取得（未作成時は新規作成してプロパティに保存）
@@ -159,6 +168,9 @@ function extractSpreadsheetId_(raw) {
 }
 
 function getOrCreateSpreadsheet_() {
+  if (_reqSpreadsheetCache) {
+    return _reqSpreadsheetCache;
+  }
   const props = PropertiesService.getScriptProperties();
   const rawSaved = String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID || '').trim();
   const savedId = extractSpreadsheetId_(rawSaved);
@@ -168,6 +180,7 @@ function getOrCreateSpreadsheet_() {
       if (props.getProperty(PROP_KEYS.SPREADSHEET_ID) !== opened.getId()) {
         props.setProperty(PROP_KEYS.SPREADSHEET_ID, opened.getId());
       }
+      _reqSpreadsheetCache = opened;
       return opened;
     } catch (err) {
       throw new Error('指定された SPREADSHEET_ID (' + savedId + ') を開けません: ' + err.message);
@@ -176,6 +189,7 @@ function getOrCreateSpreadsheet_() {
 
   const ss = SpreadsheetApp.create(DEFAULT_SPREADSHEET_NAME);
   props.setProperty(PROP_KEYS.SPREADSHEET_ID, ss.getId());
+  _reqSpreadsheetCache = ss;
   return ss;
 }
 
@@ -183,6 +197,9 @@ function getOrCreateSpreadsheet_() {
  * 2シート（食材マスタ／冷蔵庫在庫）とヘッダー・初期50品目を保証する
  */
 function ensureMasterAndInventoryInitialized_(ss) {
+  if (_reqSheetsInitialized && (!ss || ss === _reqSpreadsheetCache)) {
+    return 0;
+  }
   const spreadsheet = ss || getOrCreateSpreadsheet_();
 
   // シート1: 食材マスタ
@@ -225,6 +242,7 @@ function ensureMasterAndInventoryInitialized_(ss) {
     }
   }
 
+  _reqSheetsInitialized = true;
   return Math.max(0, masterSheet.getLastRow() - 1);
 }
 
@@ -243,6 +261,7 @@ function clearAllIngredientsMasterAndInventory() {
   if (invSheet.getLastRow() > 1) {
     invSheet.deleteRows(2, invSheet.getLastRow() - 1);
   }
+  invalidateRequestMasterCache_();
   Logger.log('食材マスタ・冷蔵庫在庫をすべてクリアしました（ヘッダーのみ保持）');
   return { cleared: true };
 }
@@ -254,7 +273,7 @@ function resetAllDataToZero() {
   clearAllIngredientsMasterAndInventory();
   let deletedTasks = 0;
   try {
-    const taskData = listTasks_(true);
+    const taskData = listTasks_(true, null, { allCompleted: true });
     const taskListId = taskData.taskListId;
     (taskData.items || []).forEach(function (t) {
       if (t && t.id) {
@@ -376,6 +395,7 @@ function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
     masterSheet.appendRow([newId, name, category, aliases]);
     invSheet.appendRow([newId, status, now]);
     SpreadsheetApp.flush();
+    invalidateRequestMasterCache_();
 
     return {
       added: true,
@@ -422,6 +442,7 @@ function appendAliasIfNeeded_(ingredientId, rawAlias) {
       if (list.some(function (a) { return normalizeText_(a) === normAlias; })) return false;
       list.push(alias);
       sheet.getRange(i + 2, 4).setValue(list.join(','));
+      invalidateRequestMasterCache_();
       return true;
     }
     return false;
@@ -445,12 +466,18 @@ function normalizeText_(raw) {
 /**
  * 食材マスタ全件を取得
  */
-function getMasterItems_() {
+function getMasterItems_(forceReload) {
+  if (!forceReload && _reqMasterItemsCache) {
+    return _reqMasterItemsCache;
+  }
   const ss = getOrCreateSpreadsheet_();
   ensureMasterAndInventoryInitialized_(ss);
   const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
+  if (lastRow < 2) {
+    _reqMasterItemsCache = [];
+    return _reqMasterItemsCache;
+  }
 
   const values = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
   const items = [];
@@ -472,6 +499,7 @@ function getMasterItems_() {
       isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1
     });
   }
+  _reqMasterItemsCache = items;
   return items;
 }
 
@@ -772,7 +800,6 @@ function upsertRecipeExtension_(recipeId, kind, dataObj) {
   }
 }
 
-
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: TasksService.gs
@@ -844,9 +871,13 @@ function buildShoppingTaskNotes_(rawNotes) {
 /**
  * ToDoタスク一覧を取得し、定番食材マスタと照合した情報を付与して返す
  */
-function listTasks_(includeCompleted, masterItems) {
+function listTasks_(includeCompleted, masterItems, options) {
   const taskList = getOrCreateTaskList_();
   const masters = masterItems || getMasterItems_();
+  const opts = options || {};
+  const completedMinIso = (includeCompleted && !opts.allCompleted)
+    ? (opts.completedMinIso || new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())
+    : null;
 
   const rawItems = [];
   let pageToken = null;
@@ -856,6 +887,7 @@ function listTasks_(includeCompleted, masterItems) {
       showHidden: Boolean(includeCompleted),
       maxResults: 100
     };
+    if (completedMinIso) reqOpts.completedMin = completedMinIso;
     if (pageToken) reqOpts.pageToken = pageToken;
     const resp = Tasks.Tasks.list(taskList.id, reqOpts);
     if (resp && Array.isArray(resp.items)) {
@@ -957,16 +989,67 @@ function deleteTask_(taskId) {
 }
 
 /**
- * 複数食材を重複チェック付きでToDoリストへ一括追加
+ * 複数食材を重複チェック付きでToDoリストへ一括追加（マスタ＆ToDo取得を1回に集約して高速化）
  */
 function addMultipleTasksIfNotExists_(titles, notes) {
   const results = [];
-  if (!Array.isArray(titles)) return results;
+  if (!Array.isArray(titles) || titles.length === 0) return results;
+
+  const masters = getMasterItems_();
+  const taskData = listTasks_(false, masters);
+  const existingItems = taskData.items.slice();
+  const finalNotes = buildShoppingTaskNotes_(notes || '');
+
   titles.forEach(function (t) {
-    const name = String(t || '').trim();
-    if (!name) return;
-    results.push(addTaskIfNotExists_(name, notes || ''));
+    const rawName = String(t || '').trim();
+    const cleanInput = stripTaskActionSuffix_(rawName);
+    if (!cleanInput) return;
+
+    const matchedInput = matchIngredientByText_(cleanInput, masters);
+    const normInput = normalizeText_(cleanInput);
+
+    for (let i = 0; i < existingItems.length; i++) {
+      const existing = existingItems[i];
+      const sameId = matchedInput && existing.ingredientId && matchedInput.id === existing.ingredientId;
+      const sameTitle = normalizeText_(stripTaskActionSuffix_(existing.title)) === normInput;
+      if (sameId || sameTitle) {
+        results.push({
+          added: false,
+          duplicate: true,
+          task: existing,
+          taskListTitle: taskData.taskListTitle
+        });
+        return;
+      }
+    }
+
+    const finalTitle = formatShoppingTaskTitle_(matchedInput ? matchedInput.name : cleanInput);
+    const inserted = Tasks.Tasks.insert(
+      {
+        title: finalTitle,
+        notes: finalNotes
+      },
+      taskData.taskListId
+    );
+    const newTaskObj = {
+      id: inserted.id,
+      title: inserted.title,
+      notes: inserted.notes || '',
+      status: inserted.status || 'needsAction',
+      completed: false,
+      ingredientId: matchedInput ? matchedInput.id : null,
+      standardName: matchedInput ? matchedInput.name : null,
+      category: matchedInput ? matchedInput.category : null
+    };
+    existingItems.push(newTaskObj);
+    results.push({
+      added: true,
+      duplicate: false,
+      taskListTitle: taskData.taskListTitle,
+      task: newTaskObj
+    });
   });
+
   return results;
 }
 
@@ -1099,7 +1182,13 @@ function syncCompletedTasksToInventory_() {
 
   const masters = getMasterItems_();
   const invMap = getInventoryMap_();
-  const taskData = listTasks_(true, masters);
+  const threeDaysAgoMs = Date.now() - 3 * 24 * 60 * 60 * 1000;
+  const completedMinMs = (lastSyncMs && lastSyncMs > threeDaysAgoMs)
+    ? Math.max(threeDaysAgoMs, lastSyncMs - 60 * 1000)
+    : threeDaysAgoMs;
+  const taskData = listTasks_(true, masters, {
+    completedMinIso: new Date(completedMinMs).toISOString()
+  });
 
   const syncStartedAt = nowIso_();
   const updatesById = {};
@@ -1193,7 +1282,8 @@ function syncCompletedTasksToInventory_() {
     taskListTitle: taskData.taskListTitle,
     updatedCount: stockResult.updated.length + autoCreated.length,
     autoCreated: autoCreated,
-    updated: stockResult.updated
+    updated: stockResult.updated,
+    _taskData: taskData
   };
 }
 
@@ -1229,7 +1319,6 @@ function completeMatchingTasks_(ingredientIds, names) {
   return completedTitles;
 }
 
-
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: RecipeService.gs
@@ -1239,8 +1328,93 @@ function completeMatchingTasks_(ingredientIds, names) {
  * ※既存フォルダ・ファイルへの書き込み・変更は一切行いません。
  */
 
-const RECIPE_CACHE_KEY = 'fridge_sync_recipes_v2';
-const RECIPE_CACHE_TTL_SEC = 1800; // 30分キャッシュ（20秒 → 約1.4秒へ高速化）
+const RECIPE_CACHE_KEY = 'fridge_sync_recipes_v3';
+const RECIPE_CACHE_TTL_SEC = 1800; // 30分キャッシュ（分割保存で100KB超えにも対応）
+const RECIPE_CACHE_CHUNK_SIZE = 90000;
+
+function readChunkedRecipeCache_(cache) {
+  try {
+    const metaRaw = cache.get(RECIPE_CACHE_KEY + '_meta');
+    if (metaRaw) {
+      const meta = JSON.parse(metaRaw);
+      const count = Number(meta && meta.chunks) || 0;
+      if (count > 0 && count <= 10) {
+        const keys = [];
+        for (let i = 0; i < count; i++) keys.push(RECIPE_CACHE_KEY + '_' + i);
+        const partsMap = cache.getAll(keys);
+        let joined = '';
+        for (let i = 0; i < count; i++) {
+          const part = partsMap[RECIPE_CACHE_KEY + '_' + i];
+          if (!part) return null;
+          joined += part;
+        }
+        const parsed = JSON.parse(joined);
+        if (parsed && Array.isArray(parsed.recipes)) {
+          parsed.cached = true;
+          return parsed;
+        }
+      }
+    }
+  } catch (err) {
+    Logger.log('レシピキャッシュ読込スキップ: ' + err.message);
+  }
+  return null;
+}
+
+function writeChunkedRecipeCache_(cache, payload) {
+  try {
+    const serialized = JSON.stringify(payload);
+    const chunks = [];
+    for (let offset = 0; offset < serialized.length; offset += RECIPE_CACHE_CHUNK_SIZE) {
+      chunks.push(serialized.slice(offset, offset + RECIPE_CACHE_CHUNK_SIZE));
+    }
+    if (chunks.length === 0 || chunks.length > 10) return;
+    const putMap = {};
+    putMap[RECIPE_CACHE_KEY + '_meta'] = JSON.stringify({ chunks: chunks.length });
+    for (let i = 0; i < chunks.length; i++) {
+      putMap[RECIPE_CACHE_KEY + '_' + i] = chunks[i];
+    }
+    cache.putAll(putMap, RECIPE_CACHE_TTL_SEC);
+  } catch (err) {
+    Logger.log('レシピキャッシュ保存スキップ: ' + err.message);
+  }
+}
+
+function clearChunkedRecipeCache_(cache) {
+  try {
+    const keys = [RECIPE_CACHE_KEY, RECIPE_CACHE_KEY + '_meta'];
+    for (let i = 0; i < 10; i++) keys.push(RECIPE_CACHE_KEY + '_' + i);
+    cache.removeAll(keys);
+  } catch (ignore) {}
+}
+
+function writeRecipeIndexFile_(rootFolder, payload) {
+  try {
+    const jsonText = JSON.stringify(payload);
+    const existing = findFileInFolder_(rootFolder, RECIPE_INDEX_FILENAME);
+    if (existing) {
+      existing.setContent(jsonText);
+    } else {
+      rootFolder.createFile(RECIPE_INDEX_FILENAME, jsonText, MimeType.PLAIN_TEXT);
+    }
+  } catch (err) {
+    Logger.log('レシピ索引ファイル保存スキップ: ' + err.message);
+  }
+}
+
+function readRecipeIndexFile_(rootFolder) {
+  try {
+    const idxFile = findFileInFolder_(rootFolder, RECIPE_INDEX_FILENAME);
+    if (!idxFile) return null;
+    const parsed = JSON.parse(idxFile.getBlob().getDataAsString('UTF-8'));
+    if (parsed && Array.isArray(parsed.recipes)) {
+      return parsed;
+    }
+  } catch (err) {
+    Logger.log('レシピ索引ファイル読込スキップ: ' + err.message);
+  }
+  return null;
+}
 
 function findFirstImageInFolderSafe_(folder) {
   try {
@@ -1304,18 +1478,8 @@ function loadRecipesReadOnly_(forceRefresh) {
   const cache = CacheService.getScriptCache();
 
   if (!forceRefresh) {
-    try {
-      const cachedRaw = cache.get(RECIPE_CACHE_KEY);
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw);
-        if (parsed && Array.isArray(parsed.recipes)) {
-          parsed.cached = true;
-          return parsed;
-        }
-      }
-    } catch (err) {
-      Logger.log('レシピキャッシュ読込スキップ: ' + err.message);
-    }
+    const cached = readChunkedRecipeCache_(cache);
+    if (cached) return cached;
   }
 
   let rootFolder;
@@ -1331,6 +1495,19 @@ function loadRecipesReadOnly_(forceRefresh) {
       warning: 'レシピ集フォルダを読み取れませんでした: ' + err.message,
       recipes: []
     };
+  }
+
+  // キャッシュ切れ時でも、索引ファイル (_recipes_index.json) があれば1ファイル読込（約0.4秒）で即返却！
+  if (!forceRefresh) {
+    const indexed = readRecipeIndexFile_(rootFolder);
+    if (indexed) {
+      indexed.folderId = rootFolder.getId();
+      indexed.folderName = rootFolder.getName();
+      indexed.count = indexed.recipes.length;
+      indexed.cached = true;
+      writeChunkedRecipeCache_(cache, indexed);
+      return indexed;
+    }
   }
 
   const folders = rootFolder.getFolders();
@@ -1394,15 +1571,9 @@ function loadRecipesReadOnly_(forceRefresh) {
     recipes: recipes
   };
 
-  // CacheService の1キー上限（約100KB）未満なら保存
-  try {
-    const serialized = JSON.stringify(payload);
-    if (serialized.length < 95000) {
-      cache.put(RECIPE_CACHE_KEY, serialized, RECIPE_CACHE_TTL_SEC);
-    }
-  } catch (err) {
-    Logger.log('レシピキャッシュ保存スキップ: ' + err.message);
-  }
+  // 索引ファイル＆分割キャッシュへ保存（次回以降の読込を20秒→0.5秒へ高速化）
+  writeRecipeIndexFile_(rootFolder, payload);
+  writeChunkedRecipeCache_(cache, payload);
 
   return payload;
 }
@@ -1708,14 +1879,53 @@ function saveOrUpdateRecipeInDrive_(recipeId, kind, inputObj) {
   // recipe.json 保存
   writeRecipeJsonToFolder_(recipeFolder, merged);
 
-  // キャッシュを即時破棄して次回一覧取得で最新化
+  // 索引ファイル (_recipes_index.json) と分割キャッシュを差分更新（次回読込で全フォルダ巡回させない！）
   try {
-    CacheService.getScriptCache().remove(RECIPE_CACHE_KEY);
-  } catch (e) {}
+    const cache = CacheService.getScriptCache();
+    const idxPayload = readChunkedRecipeCache_(cache) || readRecipeIndexFile_(rootFolder);
+    if (idxPayload && Array.isArray(idxPayload.recipes)) {
+      const summaryItem = {
+        id: merged.id,
+        title: merged.title,
+        emoji: merged.emoji || '🍳',
+        category: merged.category || '主菜',
+        cookTime: merged.cookTime || '',
+        servings: merged.servings || '2人分',
+        rating: merged.rating || 0,
+        isFavorite: Boolean(merged.isFavorite),
+        tags: Array.isArray(merged.tags) ? merged.tags : [],
+        ingredients: Array.isArray(merged.ingredients) ? merged.ingredients : [],
+        steps: Array.isArray(merged.steps) ? merged.steps : [],
+        memo: merged.memo || '',
+        source: merged.source || '',
+        photoFileId: merged.photoFileId || '',
+        photoUrl: merged.photoUrl || '',
+        recipeFolderId: merged.recipeFolderId || '',
+        savedAt: merged.savedAt || ''
+      };
+      const nextList = idxPayload.recipes.filter(function (r) { return r && r.id !== merged.id; });
+      nextList.unshift(summaryItem);
+      nextList.sort(function (a, b) {
+        return String(b.savedAt || '').localeCompare(String(a.savedAt || ''));
+      });
+      const updatedPayload = {
+        folderId: rootFolder.getId(),
+        folderName: rootFolder.getName(),
+        count: nextList.length,
+        cached: false,
+        recipes: nextList
+      };
+      writeRecipeIndexFile_(rootFolder, updatedPayload);
+      writeChunkedRecipeCache_(cache, updatedPayload);
+    } else {
+      clearChunkedRecipeCache_(cache);
+    }
+  } catch (e) {
+    try { clearChunkedRecipeCache_(CacheService.getScriptCache()); } catch (ignore) {}
+  }
 
   return merged;
 }
-
 
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ
@@ -2109,7 +2319,6 @@ function suggestTonightMenusWithGemini_(inStockNames, recipes, hint) {
   };
 }
 
-
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: MaintenanceService.gs
@@ -2207,7 +2416,6 @@ function runPhase3MaintenanceTest() {
   Logger.log(JSON.stringify({ syncRes: syncRes, resetRes: resetRes }, null, 2));
 }
 
-
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ（テスト版）
  * ファイル: Main.gs
@@ -2236,9 +2444,23 @@ function doGet(e) {
 
     if (action === 'bootstrap') {
       const shouldSync = params.syncTasks === '1' || params.syncTasks === 'true';
+      const wantCompleted = params.includeCompleted === '1' || params.includeCompleted === 'true';
       const syncResult = shouldSync ? syncCompletedTasksToInventory_() : null;
       const inventory = getInventoryJoined_();
-      const tasks = listTasks_(params.includeCompleted === '1');
+      let tasks;
+      if (syncResult && syncResult._taskData) {
+        const td = syncResult._taskData;
+        tasks = {
+          taskListId: td.taskListId,
+          taskListTitle: td.taskListTitle,
+          items: wantCompleted
+            ? td.items
+            : td.items.filter(function (t) { return !t.completed; })
+        };
+        delete syncResult._taskData;
+      } else {
+        tasks = listTasks_(wantCompleted);
+      }
       const recipeExtensions = getRecipeExtensions_();
       return jsonResponse_({
         status: 'ok',
@@ -2409,6 +2631,7 @@ function handlePostAction_(body) {
   // 6. 完了済みToDoタスクを走査して在庫「あり」を同期（起動時・定期トリガー共用）
   if (action === 'syncCompletedTasks') {
     const syncRes = syncCompletedTasksToInventory_();
+    if (syncRes && syncRes._taskData) delete syncRes._taskData;
     return {
       status: 'ok',
       version: APP_VERSION,

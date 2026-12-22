@@ -4,12 +4,13 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.2.1-prod-helium';
+const APP_VERSION = '6.3.0-prod-fast';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
 const DEFAULT_RECIPE_FOLDER_ID = '1KIFa8SbU5iCY3l-qWB0KE5dlpeeINkw1';
 const RECIPE_JSON_FILENAME = 'recipe.json';
+const RECIPE_INDEX_FILENAME = '_recipes_index.json';
 
 // 本番デフォルト設定
 const DEFAULT_PASSCODE = 'fridge2026';

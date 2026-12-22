@@ -69,9 +69,13 @@ function buildShoppingTaskNotes_(rawNotes) {
 /**
  * ToDoタスク一覧を取得し、定番食材マスタと照合した情報を付与して返す
  */
-function listTasks_(includeCompleted, masterItems) {
+function listTasks_(includeCompleted, masterItems, options) {
   const taskList = getOrCreateTaskList_();
   const masters = masterItems || getMasterItems_();
+  const opts = options || {};
+  const completedMinIso = (includeCompleted && !opts.allCompleted)
+    ? (opts.completedMinIso || new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString())
+    : null;
 
   const rawItems = [];
   let pageToken = null;
@@ -81,6 +85,7 @@ function listTasks_(includeCompleted, masterItems) {
       showHidden: Boolean(includeCompleted),
       maxResults: 100
     };
+    if (completedMinIso) reqOpts.completedMin = completedMinIso;
     if (pageToken) reqOpts.pageToken = pageToken;
     const resp = Tasks.Tasks.list(taskList.id, reqOpts);
     if (resp && Array.isArray(resp.items)) {
@@ -182,16 +187,67 @@ function deleteTask_(taskId) {
 }
 
 /**
- * 複数食材を重複チェック付きでToDoリストへ一括追加
+ * 複数食材を重複チェック付きでToDoリストへ一括追加（マスタ＆ToDo取得を1回に集約して高速化）
  */
 function addMultipleTasksIfNotExists_(titles, notes) {
   const results = [];
-  if (!Array.isArray(titles)) return results;
+  if (!Array.isArray(titles) || titles.length === 0) return results;
+
+  const masters = getMasterItems_();
+  const taskData = listTasks_(false, masters);
+  const existingItems = taskData.items.slice();
+  const finalNotes = buildShoppingTaskNotes_(notes || '');
+
   titles.forEach(function (t) {
-    const name = String(t || '').trim();
-    if (!name) return;
-    results.push(addTaskIfNotExists_(name, notes || ''));
+    const rawName = String(t || '').trim();
+    const cleanInput = stripTaskActionSuffix_(rawName);
+    if (!cleanInput) return;
+
+    const matchedInput = matchIngredientByText_(cleanInput, masters);
+    const normInput = normalizeText_(cleanInput);
+
+    for (let i = 0; i < existingItems.length; i++) {
+      const existing = existingItems[i];
+      const sameId = matchedInput && existing.ingredientId && matchedInput.id === existing.ingredientId;
+      const sameTitle = normalizeText_(stripTaskActionSuffix_(existing.title)) === normInput;
+      if (sameId || sameTitle) {
+        results.push({
+          added: false,
+          duplicate: true,
+          task: existing,
+          taskListTitle: taskData.taskListTitle
+        });
+        return;
+      }
+    }
+
+    const finalTitle = formatShoppingTaskTitle_(matchedInput ? matchedInput.name : cleanInput);
+    const inserted = Tasks.Tasks.insert(
+      {
+        title: finalTitle,
+        notes: finalNotes
+      },
+      taskData.taskListId
+    );
+    const newTaskObj = {
+      id: inserted.id,
+      title: inserted.title,
+      notes: inserted.notes || '',
+      status: inserted.status || 'needsAction',
+      completed: false,
+      ingredientId: matchedInput ? matchedInput.id : null,
+      standardName: matchedInput ? matchedInput.name : null,
+      category: matchedInput ? matchedInput.category : null
+    };
+    existingItems.push(newTaskObj);
+    results.push({
+      added: true,
+      duplicate: false,
+      taskListTitle: taskData.taskListTitle,
+      task: newTaskObj
+    });
   });
+
   return results;
 }
 
@@ -324,7 +380,13 @@ function syncCompletedTasksToInventory_() {
 
   const masters = getMasterItems_();
   const invMap = getInventoryMap_();
-  const taskData = listTasks_(true, masters);
+  const threeDaysAgoMs = Date.now() - 3 * 24 * 60 * 60 * 1000;
+  const completedMinMs = (lastSyncMs && lastSyncMs > threeDaysAgoMs)
+    ? Math.max(threeDaysAgoMs, lastSyncMs - 60 * 1000)
+    : threeDaysAgoMs;
+  const taskData = listTasks_(true, masters, {
+    completedMinIso: new Date(completedMinMs).toISOString()
+  });
 
   const syncStartedAt = nowIso_();
   const updatesById = {};
@@ -418,7 +480,8 @@ function syncCompletedTasksToInventory_() {
     taskListTitle: taskData.taskListTitle,
     updatedCount: stockResult.updated.length + autoCreated.length,
     autoCreated: autoCreated,
-    updated: stockResult.updated
+    updated: stockResult.updated,
+    _taskData: taskData
   };
 }
 

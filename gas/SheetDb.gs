@@ -7,6 +7,15 @@
 // 初期テンプレは空（必要な食材・調味料だけをアプリ・レシートから蓄積）
 const DEFAULT_MASTER_ITEMS = [];
 
+// 1リクエスト内のスプレッドシート＆マスタ重複オープン防止用キャッシュ（実行終了時に自動破棄）
+let _reqSpreadsheetCache = null;
+let _reqSheetsInitialized = false;
+let _reqMasterItemsCache = null;
+
+function invalidateRequestMasterCache_() {
+  _reqMasterItemsCache = null;
+}
+
 /**
  * 共通スプレッドシートを取得（未作成時は新規作成してプロパティに保存）
  */
@@ -17,6 +26,9 @@ function extractSpreadsheetId_(raw) {
 }
 
 function getOrCreateSpreadsheet_() {
+  if (_reqSpreadsheetCache) {
+    return _reqSpreadsheetCache;
+  }
   const props = PropertiesService.getScriptProperties();
   const rawSaved = String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID || '').trim();
   const savedId = extractSpreadsheetId_(rawSaved);
@@ -26,6 +38,7 @@ function getOrCreateSpreadsheet_() {
       if (props.getProperty(PROP_KEYS.SPREADSHEET_ID) !== opened.getId()) {
         props.setProperty(PROP_KEYS.SPREADSHEET_ID, opened.getId());
       }
+      _reqSpreadsheetCache = opened;
       return opened;
     } catch (err) {
       throw new Error('指定された SPREADSHEET_ID (' + savedId + ') を開けません: ' + err.message);
@@ -34,6 +47,7 @@ function getOrCreateSpreadsheet_() {
 
   const ss = SpreadsheetApp.create(DEFAULT_SPREADSHEET_NAME);
   props.setProperty(PROP_KEYS.SPREADSHEET_ID, ss.getId());
+  _reqSpreadsheetCache = ss;
   return ss;
 }
 
@@ -41,6 +55,9 @@ function getOrCreateSpreadsheet_() {
  * 2シート（食材マスタ／冷蔵庫在庫）とヘッダー・初期50品目を保証する
  */
 function ensureMasterAndInventoryInitialized_(ss) {
+  if (_reqSheetsInitialized && (!ss || ss === _reqSpreadsheetCache)) {
+    return 0;
+  }
   const spreadsheet = ss || getOrCreateSpreadsheet_();
 
   // シート1: 食材マスタ
@@ -83,6 +100,7 @@ function ensureMasterAndInventoryInitialized_(ss) {
     }
   }
 
+  _reqSheetsInitialized = true;
   return Math.max(0, masterSheet.getLastRow() - 1);
 }
 
@@ -101,6 +119,7 @@ function clearAllIngredientsMasterAndInventory() {
   if (invSheet.getLastRow() > 1) {
     invSheet.deleteRows(2, invSheet.getLastRow() - 1);
   }
+  invalidateRequestMasterCache_();
   Logger.log('食材マスタ・冷蔵庫在庫をすべてクリアしました（ヘッダーのみ保持）');
   return { cleared: true };
 }
@@ -112,7 +131,7 @@ function resetAllDataToZero() {
   clearAllIngredientsMasterAndInventory();
   let deletedTasks = 0;
   try {
-    const taskData = listTasks_(true);
+    const taskData = listTasks_(true, null, { allCompleted: true });
     const taskListId = taskData.taskListId;
     (taskData.items || []).forEach(function (t) {
       if (t && t.id) {
@@ -234,6 +253,7 @@ function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
     masterSheet.appendRow([newId, name, category, aliases]);
     invSheet.appendRow([newId, status, now]);
     SpreadsheetApp.flush();
+    invalidateRequestMasterCache_();
 
     return {
       added: true,
@@ -280,6 +300,7 @@ function appendAliasIfNeeded_(ingredientId, rawAlias) {
       if (list.some(function (a) { return normalizeText_(a) === normAlias; })) return false;
       list.push(alias);
       sheet.getRange(i + 2, 4).setValue(list.join(','));
+      invalidateRequestMasterCache_();
       return true;
     }
     return false;
@@ -303,12 +324,18 @@ function normalizeText_(raw) {
 /**
  * 食材マスタ全件を取得
  */
-function getMasterItems_() {
+function getMasterItems_(forceReload) {
+  if (!forceReload && _reqMasterItemsCache) {
+    return _reqMasterItemsCache;
+  }
   const ss = getOrCreateSpreadsheet_();
   ensureMasterAndInventoryInitialized_(ss);
   const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
+  if (lastRow < 2) {
+    _reqMasterItemsCache = [];
+    return _reqMasterItemsCache;
+  }
 
   const values = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
   const items = [];
@@ -330,6 +357,7 @@ function getMasterItems_() {
       isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1
     });
   }
+  _reqMasterItemsCache = items;
   return items;
 }
 
