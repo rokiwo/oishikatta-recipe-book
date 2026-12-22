@@ -152,18 +152,25 @@ const DEFAULT_MASTER_ITEMS = [];
 /**
  * 共通スプレッドシートを取得（未作成時は新規作成してプロパティに保存）
  */
+function extractSpreadsheetId_(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return m ? m[1] : s;
+}
+
 function getOrCreateSpreadsheet_() {
   const props = PropertiesService.getScriptProperties();
-  const savedId = String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID || '').trim();
+  const rawSaved = String(props.getProperty(PROP_KEYS.SPREADSHEET_ID) || DEFAULT_SPREADSHEET_ID || '').trim();
+  const savedId = extractSpreadsheetId_(rawSaved);
   if (savedId) {
     try {
       const opened = SpreadsheetApp.openById(savedId);
-      if (!props.getProperty(PROP_KEYS.SPREADSHEET_ID)) {
+      if (props.getProperty(PROP_KEYS.SPREADSHEET_ID) !== opened.getId()) {
         props.setProperty(PROP_KEYS.SPREADSHEET_ID, opened.getId());
       }
       return opened;
     } catch (err) {
-      Logger.log('既存SPREADSHEET_IDを開けないため新規作成します: ' + err.message);
+      throw new Error('指定された SPREADSHEET_ID (' + savedId + ') を開けません: ' + err.message);
     }
   }
 
