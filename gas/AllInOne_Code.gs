@@ -2619,6 +2619,13 @@ const RECEIPT_DEFAULT_SUBCATEGORY = {
   'その他・雑費': 'その他'
 };
 
+function normalizeReceiptOwner_(rawOwner) {
+  const s = String(rawOwner || '').trim().toLowerCase();
+  if (s === 'yuto' || s === 'partnera' || s === 'ゆうと') return 'yuto';
+  if (s === 'saya' || s === 'partnerb' || s === 'さや') return 'saya';
+  return '';
+}
+
 function ensureReceiptQueueSheet_(ss) {
   const spreadsheet = ss || getOrCreateSpreadsheet_();
   let sheet = spreadsheet.getSheetByName(SHEET_NAMES.RECEIPT_QUEUE);
@@ -2626,9 +2633,11 @@ function ensureReceiptQueueSheet_(ss) {
     sheet = spreadsheet.insertSheet(SHEET_NAMES.RECEIPT_QUEUE);
   }
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['バッチID', '作成日時', '更新日時', 'ステータス', '解析データJSON', '処理状態JSON']);
-    sheet.getRange(1, 1, 1, 6).setFontWeight('bold').setBackground('#DBEAFE');
+    sheet.appendRow(['バッチID', '作成日時', '更新日時', 'ステータス', '解析データJSON', '処理状態JSON', '所有者']);
+    sheet.getRange(1, 1, 1, 7).setFontWeight('bold').setBackground('#DBEAFE');
     sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < 7) {
+    sheet.getRange(1, 7).setValue('所有者').setFontWeight('bold').setBackground('#DBEAFE');
   }
   return sheet;
 }
@@ -2652,10 +2661,13 @@ function ensureKakeiboLedgerSheet_(ss) {
       '引き落とし先ID',
       'メモ',
       'KakeiFlow取込済',
-      '作成日時'
+      '作成日時',
+      '所有者'
     ]);
-    sheet.getRange(1, 1, 1, 12).setFontWeight('bold').setBackground('#FEF3C7');
+    sheet.getRange(1, 1, 1, 13).setFontWeight('bold').setBackground('#FEF3C7');
     sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < 13) {
+    sheet.getRange(1, 13).setValue('所有者').setFontWeight('bold').setBackground('#FEF3C7');
   }
   return sheet;
 }
@@ -2683,13 +2695,17 @@ function buildDuplicateKey_(dateStr, storeName, totalAmount) {
   return d + '|' + s + '|' + t;
 }
 
-function getExistingKakeiboDuplicateKeys_(ss) {
+function getExistingKakeiboDuplicateKeys_(ss, owner) {
   const sheet = ensureKakeiboLedgerSheet_(ss);
   const lastRow = sheet.getLastRow();
   const set = {};
   if (lastRow < 2) return set;
-  const vals = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  const normOwner = normalizeReceiptOwner_(owner);
+  const cols = Math.max(13, sheet.getLastColumn());
+  const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
   for (let i = 0; i < vals.length; i++) {
+    const rowOwner = normalizeReceiptOwner_(vals[i][12]);
+    if (normOwner && rowOwner && rowOwner !== normOwner) continue;
     const key = buildDuplicateKey_(vals[i][2], vals[i][3], vals[i][4]);
     if (key) set[key] = true;
   }
@@ -2699,7 +2715,11 @@ function getExistingKakeiboDuplicateKeys_(ss) {
 /**
  * 複数枚のレシート画像を1回のGemini APIコールで一括解析し、「レシート確認待ち」シートへ一時保存する
  */
-function analyzeReceiptsBatch_(rawImages) {
+function analyzeReceiptsBatch_(rawImages, rawOwner) {
+  const owner = normalizeReceiptOwner_(rawOwner);
+  if (!owner) {
+    throw new Error('利用者（ゆうと / さや）を設定画面で選択してください。');
+  }
   const images = Array.isArray(rawImages) ? rawImages.filter(function (img) { return img && img.base64; }).slice(0, 5) : [];
   if (images.length === 0) {
     throw new Error('解析するレシート画像がありません。');
@@ -2852,7 +2872,7 @@ function analyzeReceiptsBatch_(rawImages) {
   const parsed = callGeminiJson_(parts, schema, 0.1, 'LOW', cfg.receiptGeminiModel);
   const rawReceipts = (parsed && Array.isArray(parsed.receipts)) ? parsed.receipts : [];
 
-  const dupKeys = getExistingKakeiboDuplicateKeys_(ss);
+  const dupKeys = getExistingKakeiboDuplicateKeys_(ss, owner);
   const taskById = {};
   openTasks.forEach(function (t) { taskById[t.id] = t; });
   const masterById = {};
@@ -2960,7 +2980,8 @@ function analyzeReceiptsBatch_(rawImages) {
       now,
       'pending',
       JSON.stringify(batchData),
-      JSON.stringify(stepState)
+      JSON.stringify(stepState),
+      owner
     ]);
     SpreadsheetApp.flush();
   } finally {
@@ -2969,6 +2990,7 @@ function analyzeReceiptsBatch_(rawImages) {
 
   return {
     batchId: batchId,
+    owner: owner,
     createdAt: now,
     updatedAt: now,
     status: 'pending',
@@ -2979,19 +3001,24 @@ function analyzeReceiptsBatch_(rawImages) {
 
 /**
  * 確認待ち（pending / partial）のレシートバッチ一覧＋最新の未完了Google ToDo一覧を返す
+ * ※owner が一致する本人のデータのみ返却（お互いの確認待ちは見えない）
  */
-function listReceiptBatches_() {
+function listReceiptBatches_(rawOwner) {
+  const owner = normalizeReceiptOwner_(rawOwner);
   const ss = getOrCreateSpreadsheet_();
   const queueSheet = ensureReceiptQueueSheet_(ss);
   const lastRow = queueSheet.getLastRow();
   const batches = [];
-  const dupKeys = getExistingKakeiboDuplicateKeys_(ss);
+  const dupKeys = owner ? getExistingKakeiboDuplicateKeys_(ss, owner) : {};
 
-  if (lastRow >= 2) {
-    const vals = queueSheet.getRange(2, 1, lastRow - 1, 6).getValues();
+  if (owner && lastRow >= 2) {
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
     for (let i = vals.length - 1; i >= 0; i--) {
       const status = String(vals[i][3] || '').trim();
       if (status !== 'pending' && status !== 'partial') continue;
+      const rowOwner = normalizeReceiptOwner_(vals[i][6]);
+      if (rowOwner !== owner) continue;
       let dataObj = {};
       let stepObj = {
         kakeibo: { status: 'pending', count: 0, error: '' },
@@ -3011,6 +3038,7 @@ function listReceiptBatches_() {
 
       batches.push({
         batchId: String(vals[i][0] || '').trim(),
+        owner: rowOwner,
         createdAt: formatCellDateIso_(vals[i][1]),
         updatedAt: formatCellDateIso_(vals[i][2]),
         status: status,
@@ -3042,9 +3070,11 @@ function listReceiptBatches_() {
 /**
  * 確認待ちバッチの編集内容を保存する
  */
-function updateReceiptBatch_(batchId, newData) {
+function updateReceiptBatch_(batchId, newData, rawOwner) {
   const id = String(batchId || '').trim();
+  const owner = normalizeReceiptOwner_(rawOwner);
   if (!id) throw new Error('batchId が必要です。');
+  if (!owner) throw new Error('利用者（ゆうと / さや）を設定してください。');
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(8000)) throw new Error('別の更新処理が実行中です。');
@@ -3053,15 +3083,19 @@ function updateReceiptBatch_(batchId, newData) {
     const sheet = ensureReceiptQueueSheet_(ss);
     const lastRow = sheet.getLastRow();
     if (lastRow < 2) throw new Error('確認待ちデータが見つかりません。');
-    const vals = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
+    const cols = Math.max(7, sheet.getLastColumn());
+    const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
     for (let i = 0; i < vals.length; i++) {
       if (String(vals[i][0] || '').trim() !== id) continue;
+      const rowOwner = normalizeReceiptOwner_(vals[i][6]);
+      if (rowOwner && rowOwner !== owner) throw new Error('別の利用者のデータは編集できません。');
       const now = nowIso_();
       sheet.getRange(i + 2, 3).setValue(now);
       sheet.getRange(i + 2, 5).setValue(JSON.stringify(newData || {}));
       SpreadsheetApp.flush();
       return {
         batchId: id,
+        owner: owner,
         updatedAt: now,
         status: String(vals[i][3] || 'pending'),
         data: newData || {},
@@ -3077,9 +3111,11 @@ function updateReceiptBatch_(batchId, newData) {
 /**
  * 確認待ちバッチを破棄（論理削除 status='deleted'）する
  */
-function deleteReceiptBatch_(batchId) {
+function deleteReceiptBatch_(batchId, rawOwner) {
   const id = String(batchId || '').trim();
+  const owner = normalizeReceiptOwner_(rawOwner);
   if (!id) throw new Error('batchId が必要です。');
+  if (!owner) throw new Error('利用者（ゆうと / さや）を設定してください。');
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(8000)) throw new Error('別の更新処理が実行中です。');
@@ -3088,9 +3124,12 @@ function deleteReceiptBatch_(batchId) {
     const sheet = ensureReceiptQueueSheet_(ss);
     const lastRow = sheet.getLastRow();
     if (lastRow >= 2) {
-      const vals = sheet.getRange(2, 1, lastRow - 1, 6).getValues();
+      const cols = Math.max(7, sheet.getLastColumn());
+      const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
       for (let i = 0; i < vals.length; i++) {
         if (String(vals[i][0] || '').trim() !== id) continue;
+        const rowOwner = normalizeReceiptOwner_(vals[i][6]);
+        if (rowOwner && rowOwner !== owner) throw new Error('別の利用者のデータは削除できません。');
         sheet.getRange(i + 2, 3, 1, 2).setValues([[nowIso_(), 'deleted']]);
         SpreadsheetApp.flush();
         return { deleted: true, batchId: id };
@@ -3104,14 +3143,15 @@ function deleteReceiptBatch_(batchId) {
 
 /**
  * 一括確定処理：
- *   1. 家計簿連携明細シートへ追記
- *   2. 冷蔵庫在庫（マスタ自動追加＋あり更新）へ反映
- *   3. チェックが入ったGoogle ToDoタスクを一括完了（bulkCompleteTasksAndSyncStock_）
- * ※すでに成功したステップはスキップして二重登録を完全防止。失敗ステップのみ再実行可能。
+ *   1. 家計簿連携明細シートへ追記（本人の owner タグ付き・完全分離）
+ *   2. 冷蔵庫在庫（マスタ自動追加＋あり更新）へ反映（夫婦共有）
+ *   3. チェックが入ったGoogle ToDoタスクを一括完了（夫婦共有）
  */
-function commitReceiptBatch_(batchId, editedData) {
+function commitReceiptBatch_(batchId, editedData, rawOwner) {
   const id = String(batchId || '').trim();
+  const owner = normalizeReceiptOwner_(rawOwner);
   if (!id) throw new Error('batchId が必要です。');
+  if (!owner) throw new Error('利用者（ゆうと / さや）を設定してください。');
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(15000)) {
@@ -3124,7 +3164,8 @@ function commitReceiptBatch_(batchId, editedData) {
     const lastRow = queueSheet.getLastRow();
     if (lastRow < 2) throw new Error('確認待ちデータが見つかりません。');
 
-    const vals = queueSheet.getRange(2, 1, lastRow - 1, 6).getValues();
+    const cols = Math.max(7, queueSheet.getLastColumn());
+    const vals = queueSheet.getRange(2, 1, lastRow - 1, cols).getValues();
     let rowIdx = -1;
     for (let i = 0; i < vals.length; i++) {
       if (String(vals[i][0] || '').trim() === id) {
@@ -3133,6 +3174,8 @@ function commitReceiptBatch_(batchId, editedData) {
       }
     }
     if (rowIdx === -1) throw new Error('指定された確認待ちバッチが見つかりません: ' + id);
+    const rowOwner = normalizeReceiptOwner_(vals[rowIdx][6]) || owner;
+    if (rowOwner !== owner) throw new Error('別の利用者のデータは確定できません。');
 
     const currentStatus = String(vals[rowIdx][3] || '').trim();
     if (currentStatus === 'done') {
@@ -3194,12 +3237,13 @@ function commitReceiptBatch_(batchId, editedData) {
               fromAcc,
               memo,
               '未取込',
-              now
+              now,
+              owner
             ]);
           });
         });
         if (rowsToAppend.length > 0) {
-          ledgerSheet.getRange(ledgerSheet.getLastRow() + 1, 1, rowsToAppend.length, 12).setValues(rowsToAppend);
+          ledgerSheet.getRange(ledgerSheet.getLastRow() + 1, 1, rowsToAppend.length, 13).setValues(rowsToAppend);
           SpreadsheetApp.flush();
         }
         stepState.kakeibo = { status: 'done', count: rowsToAppend.length, error: '' };
@@ -3282,20 +3326,29 @@ function commitReceiptBatch_(batchId, editedData) {
 }
 
 /**
- * KakeiFlowへ渡す確定済み家計簿明細一覧を返す
+ * KakeiFlowへ渡す確定済み家計簿明細一覧を返す（本人の owner 一致分のみ返却）
  */
-function listKakeiboLedger_(includeImported) {
+function listKakeiboLedger_(includeImported, rawOwner) {
+  const owner = normalizeReceiptOwner_(rawOwner);
+  if (!owner) {
+    return { kakeiFlowTransactions: [], pendingCount: 0, totalCount: 0 };
+  }
   const ss = getOrCreateSpreadsheet_();
   const sheet = ensureKakeiboLedgerSheet_(ss);
   const lastRow = sheet.getLastRow();
   const txs = [];
   let pendingCount = 0;
+  let ownerTotal = 0;
 
   if (lastRow >= 2) {
-    const vals = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+    const cols = Math.max(13, sheet.getLastColumn());
+    const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
     for (let i = 0; i < vals.length; i++) {
       const txId = String(vals[i][0] || '').trim();
       if (!txId) continue;
+      const rowOwner = normalizeReceiptOwner_(vals[i][12]);
+      if (rowOwner !== owner) continue;
+      ownerTotal++;
       const importedFlag = String(vals[i][10] || '').trim();
       const isImported = importedFlag === '取込済';
       if (!isImported) pendingCount++;
@@ -3319,6 +3372,7 @@ function listKakeiboLedger_(includeImported) {
         fromAccountId: String(vals[i][8] || 'acc-cash-wallet').trim(),
         description: String(vals[i][9] || vals[i][3] || '').trim(),
         imported: isImported,
+        owner: rowOwner,
         createdAt: formatCellDateIso_(vals[i][11])
       });
     }
@@ -3327,16 +3381,17 @@ function listKakeiboLedger_(includeImported) {
   return {
     kakeiFlowTransactions: txs,
     pendingCount: pendingCount,
-    totalCount: Math.max(0, lastRow - 1)
+    totalCount: ownerTotal
   };
 }
 
 /**
- * KakeiFlow側で取り込み完了した明細IDを「取込済」に更新する
+ * KakeiFlow側で取り込み完了した明細IDを「取込済」に更新する（本人分のみ）
  */
-function markKakeiboImported_(txIds) {
+function markKakeiboImported_(txIds, rawOwner) {
+  const owner = normalizeReceiptOwner_(rawOwner);
   const list = Array.isArray(txIds) ? txIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean) : [];
-  if (list.length === 0) return { markedCount: 0 };
+  if (list.length === 0 || !owner) return { markedCount: 0 };
   const idSet = {};
   list.forEach(function (id) { idSet[id] = true; });
 
@@ -3348,10 +3403,12 @@ function markKakeiboImported_(txIds) {
     const lastRow = sheet.getLastRow();
     let marked = 0;
     if (lastRow >= 2) {
-      const vals = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
+      const cols = Math.max(13, sheet.getLastColumn());
+      const vals = sheet.getRange(2, 1, lastRow - 1, cols).getValues();
       for (let i = 0; i < vals.length; i++) {
         const tid = String(vals[i][0] || '').trim();
-        if (idSet[tid] && String(vals[i][10] || '').trim() !== '取込済') {
+        const rowOwner = normalizeReceiptOwner_(vals[i][12]);
+        if (rowOwner === owner && idSet[tid] && String(vals[i][10] || '').trim() !== '取込済') {
           sheet.getRange(i + 2, 11).setValue('取込済');
           marked++;
         }
@@ -3565,7 +3622,8 @@ function doGet(e) {
     }
 
     if (action === 'receiptBatches') {
-      const data = listReceiptBatches_();
+      const owner = String(params.owner || '').trim();
+      const data = listReceiptBatches_(owner);
       return jsonResponse_({
         status: 'ok',
         version: APP_VERSION,
@@ -3579,7 +3637,8 @@ function doGet(e) {
 
     if (action === 'kakeiboPending') {
       const includeImported = params.includeImported === '1' || params.includeImported === 'true';
-      const data = listKakeiboLedger_(includeImported);
+      const owner = String(params.owner || '').trim();
+      const data = listKakeiboLedger_(includeImported, owner);
       return jsonResponse_({
         status: 'ok',
         ok: true,
@@ -3920,7 +3979,7 @@ function handlePostAction_(body) {
 
   // 12. レシート複数枚一括解析＆一時保存（確認待ちキューへ保存）
   if (action === 'analyzeReceiptsBatch') {
-    const res = analyzeReceiptsBatch_(body.images || []);
+    const res = analyzeReceiptsBatch_(body.images || [], body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -3932,7 +3991,7 @@ function handlePostAction_(body) {
 
   // 12b. 確認待ちレシートの下書き更新
   if (action === 'updateReceiptBatch') {
-    const res = updateReceiptBatch_(body.batchId || '', body.data || {});
+    const res = updateReceiptBatch_(body.batchId || '', body.data || {}, body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -3942,7 +4001,7 @@ function handlePostAction_(body) {
 
   // 12c. 確認待ちレシートの一括確定（家計簿追記・冷蔵庫在庫更新・Google ToDo一括完了）
   if (action === 'commitReceiptBatch') {
-    const res = commitReceiptBatch_(body.batchId || '', body.data || null);
+    const res = commitReceiptBatch_(body.batchId || '', body.data || null, body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -3952,7 +4011,7 @@ function handlePostAction_(body) {
 
   // 12d. 確認待ちレシートの削除（破棄）
   if (action === 'deleteReceiptBatch') {
-    const res = deleteReceiptBatch_(body.batchId || '');
+    const res = deleteReceiptBatch_(body.batchId || '', body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -3962,7 +4021,7 @@ function handlePostAction_(body) {
 
   // 12e. KakeiFlow側で取り込み完了した家計簿明細にフラグを記録
   if (action === 'markKakeiboImported') {
-    const res = markKakeiboImported_(body.txIds || []);
+    const res = markKakeiboImported_(body.txIds || [], body.owner || '');
     return {
       status: 'ok',
       ok: true,

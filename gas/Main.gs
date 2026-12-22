@@ -100,7 +100,8 @@ function doGet(e) {
     }
 
     if (action === 'receiptBatches') {
-      const data = listReceiptBatches_();
+      const owner = String(params.owner || '').trim();
+      const data = listReceiptBatches_(owner);
       return jsonResponse_({
         status: 'ok',
         version: APP_VERSION,
@@ -114,7 +115,8 @@ function doGet(e) {
 
     if (action === 'kakeiboPending') {
       const includeImported = params.includeImported === '1' || params.includeImported === 'true';
-      const data = listKakeiboLedger_(includeImported);
+      const owner = String(params.owner || '').trim();
+      const data = listKakeiboLedger_(includeImported, owner);
       return jsonResponse_({
         status: 'ok',
         ok: true,
@@ -455,7 +457,7 @@ function handlePostAction_(body) {
 
   // 12. レシート複数枚一括解析＆一時保存（確認待ちキューへ保存）
   if (action === 'analyzeReceiptsBatch') {
-    const res = analyzeReceiptsBatch_(body.images || []);
+    const res = analyzeReceiptsBatch_(body.images || [], body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -467,7 +469,7 @@ function handlePostAction_(body) {
 
   // 12b. 確認待ちレシートの下書き更新
   if (action === 'updateReceiptBatch') {
-    const res = updateReceiptBatch_(body.batchId || '', body.data || {});
+    const res = updateReceiptBatch_(body.batchId || '', body.data || {}, body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -477,7 +479,7 @@ function handlePostAction_(body) {
 
   // 12c. 確認待ちレシートの一括確定（家計簿追記・冷蔵庫在庫更新・Google ToDo一括完了）
   if (action === 'commitReceiptBatch') {
-    const res = commitReceiptBatch_(body.batchId || '', body.data || null);
+    const res = commitReceiptBatch_(body.batchId || '', body.data || null, body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -487,7 +489,7 @@ function handlePostAction_(body) {
 
   // 12d. 確認待ちレシートの削除（破棄）
   if (action === 'deleteReceiptBatch') {
-    const res = deleteReceiptBatch_(body.batchId || '');
+    const res = deleteReceiptBatch_(body.batchId || '', body.owner || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -497,7 +499,7 @@ function handlePostAction_(body) {
 
   // 12e. KakeiFlow側で取り込み完了した家計簿明細にフラグを記録
   if (action === 'markKakeiboImported') {
-    const res = markKakeiboImported_(body.txIds || []);
+    const res = markKakeiboImported_(body.txIds || [], body.owner || '');
     return {
       status: 'ok',
       ok: true,
