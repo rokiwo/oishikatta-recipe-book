@@ -1,7 +1,7 @@
 // ==========================================================================
 // おいしかったレシピ帳 × 冷蔵庫（本番 v6.3.0-prod-fast）
 // Model: gemini-helium / 15 calls/day / SPREADSHEET_ID: 15TAZLdoe...
-// 高速化: 1リクエスト内シートキャッシュ / 完了タスク3日絞り込み / bootstrap単一取得 / _recipes_index.json＆分割キャッシュ / 一括タスク追加最適化
+// 高速化＆一括登録: 1リクエスト内シートキャッシュ / 完了タスク3日絞り込み / bootstrap単一取得 / _recipes_index.json＆分割キャッシュ / 一括タスク追加＆一括マスタ登録
 // ==========================================================================
 /**
  * おいしかったレシピ帳 × 冷蔵庫（本番）
@@ -410,6 +410,101 @@ function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
         inStock: status === STOCK_STATUS.IN_STOCK,
         updatedAt: now
       }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * 複数の定番食材・調味料を1回のロック＆一括書き込みで確実にマスタ登録（並列登録のロック競合・取りこぼしを完全防止）
+ */
+function bulkAddMasterItems_(rawItems) {
+  const list = Array.isArray(rawItems) ? rawItems : [];
+  if (list.length === 0) return { added: [], duplicates: [], items: [] };
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    ensureMasterAndInventoryInitialized_(ss);
+    const masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    const invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+
+    const mLast = masterSheet.getLastRow();
+    const existingRows = mLast >= 2 ? masterSheet.getRange(2, 1, mLast - 1, 4).getValues() : [];
+    const existingByNorm = {};
+    let maxNum = 0;
+
+    for (let i = 0; i < existingRows.length; i++) {
+      const id = String(existingRows[i][0] || '').trim();
+      const exName = String(existingRows[i][1] || '').trim();
+      const m = id.match(/^ING(\d+)$/i);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+      if (exName) {
+        existingByNorm[normalizeText_(exName)] = {
+          id: id,
+          name: exName,
+          category: String(existingRows[i][2] || '野菜・きのこ').trim(),
+          aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+        };
+      }
+    }
+
+    const now = nowIso_();
+    const newMasterRows = [];
+    const newInvRows = [];
+    const added = [];
+    const duplicates = [];
+    const resultItems = [];
+
+    list.forEach(function (entry) {
+      const name = String((entry && entry.name) || '').trim();
+      if (!name) return;
+      const category = String((entry && entry.category) || '野菜・きのこ').trim() || '野菜・きのこ';
+      const aliases = String((entry && entry.aliases) || '').trim();
+      const status = (entry && entry.inStock === false) ? STOCK_STATUS.OUT_OF_STOCK : STOCK_STATUS.IN_STOCK;
+      const norm = normalizeText_(name);
+
+      if (existingByNorm[norm]) {
+        const dupItem = existingByNorm[norm];
+        duplicates.push(dupItem);
+        resultItems.push(dupItem);
+        return;
+      }
+
+      maxNum++;
+      const newId = 'ING' + (maxNum < 100 ? ('00' + maxNum).slice(-3) : String(maxNum));
+      newMasterRows.push([newId, name, category, aliases]);
+      newInvRows.push([newId, status, now]);
+      const createdObj = {
+        id: newId,
+        name: name,
+        category: category,
+        aliases: aliases ? aliases.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [],
+        isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1,
+        status: status,
+        inStock: status === STOCK_STATUS.IN_STOCK,
+        updatedAt: now
+      };
+      existingByNorm[norm] = createdObj;
+      added.push(createdObj);
+      resultItems.push(createdObj);
+    });
+
+    if (newMasterRows.length > 0) {
+      masterSheet.getRange(masterSheet.getLastRow() + 1, 1, newMasterRows.length, 4).setValues(newMasterRows);
+      invSheet.getRange(invSheet.getLastRow() + 1, 1, newInvRows.length, 3).setValues(newInvRows);
+      SpreadsheetApp.flush();
+      invalidateRequestMasterCache_();
+    }
+
+    return {
+      added: added,
+      duplicates: duplicates,
+      items: resultItems
     };
   } finally {
     lock.releaseLock();
@@ -2827,6 +2922,16 @@ function handlePostAction_(body) {
       body.aliases || '',
       body.inStock !== false
     );
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 11b. 複数の食材・調味料を1回で一括マスタ追加（調味料まとめ買い・レシート貼付時の取りこぼし防止）
+  if (action === 'bulkAddMasterItems') {
+    const res = bulkAddMasterItems_(body.items || []);
     return {
       status: 'ok',
       version: APP_VERSION,

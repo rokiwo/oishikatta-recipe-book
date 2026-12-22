@@ -740,25 +740,42 @@
     }
     setSyncState('syncing', silent ? '' : '同期中…');
     try {
-      // 1. まず軽い bootstrap（在庫＋ToDo）だけ取得して即反映・クルクル解除！
+      // 2. レシピ集の更新要否を先に判定し、必要なら bootstrap と並列実行して待ち時間を合算させない！
+      const lastRecipeMs = state.lastRecipesSyncedAt ? Date.parse(state.lastRecipesSyncedAt) : 0;
+      const needRecipes = forceRecipes ||
+        fetchRecipes ||
+        !Array.isArray(state.recipes) ||
+        state.recipes.length <= 4 ||
+        !lastRecipeMs ||
+        (Date.now() - lastRecipeMs) > RECIPE_LOCAL_TTL_MS;
+
+      const recipePromise = needRecipes
+        ? apiGet('recipes', forceRecipes ? { refresh: '1' } : {})
+        : null;
+
+      // 1. まず軽い bootstrap（在庫＋ToDo）を取得して即反映！
       const boot = await apiGet('bootstrap', { syncTasks: '1', includeCompleted: '1' });
 
       const serverInventory = boot.inventory || state.inventory;
+      // 送信中の新規マスタ（TMP_）が同期で消えないように保護
+      const inFlightTempItems = (state.inventory || []).filter(item =>
+        String(item.id || '').startsWith('TMP_') &&
+        !serverInventory.some(s => normalizeText(s.name) === normalizeText(item.name))
+      );
       // 未送信バッチ変更がある食材はローカル状態を優先して消失を防ぐ
-      if (pendingStockUpdates.size > 0) {
-        state.inventory = serverInventory.map(item => {
-          const pend = pendingStockUpdates.get(item.id);
-          if (!pend) return item;
-          return {
-            ...item,
-            status: pend.status,
-            inStock: pend.status === 'あり',
-            updatedAt: pend.updatedAt
-          };
-        });
-      } else {
-        state.inventory = serverInventory;
-      }
+      const mergedInv = pendingStockUpdates.size > 0
+        ? serverInventory.map(item => {
+            const pend = pendingStockUpdates.get(item.id);
+            if (!pend) return item;
+            return {
+              ...item,
+              status: pend.status,
+              inStock: pend.status === 'あり',
+              updatedAt: pend.updatedAt
+            };
+          })
+        : serverInventory;
+      state.inventory = mergedInv.concat(inFlightTempItems);
       const serverTasks = (boot.tasks && boot.tasks.items) ? boot.tasks.items : [];
       if (pendingCompleteTasks.size > 0) {
         state.tasks = serverTasks.map(t => {
@@ -787,20 +804,10 @@
       }
       setSyncState('idle', '');
 
-      // 2. 重い「レシピ集」は初回・手動強制・30分経過時・または写真ID欠落時のみ裏側で更新
-      const lastRecipeMs = state.lastRecipesSyncedAt ? Date.parse(state.lastRecipesSyncedAt) : 0;
-      const hasMissingPhotoMeta = Array.isArray(state.recipes) && state.recipes.some(r => r && !r.photoFileId && !String(r.photoUrl || '').startsWith('data:'));
-      const needRecipes = forceRecipes ||
-        fetchRecipes ||
-        hasMissingPhotoMeta ||
-        !Array.isArray(state.recipes) ||
-        state.recipes.length <= 4 ||
-        !lastRecipeMs ||
-        (Date.now() - lastRecipeMs) > RECIPE_LOCAL_TTL_MS;
-
-      if (needRecipes) {
+      // 並列開始していたレシピ取得結果を反映
+      if (recipePromise) {
         setSyncState('syncing', 'レシピ集を読み込み中…');
-        apiGet('recipes', forceRecipes ? { refresh: '1' } : {})
+        recipePromise
           .then(recipeResp => {
             if (Array.isArray(recipeResp.recipes) && recipeResp.recipes.length > 0) {
               state.recipes = applyRecipeExtensions(recipeResp.recipes);
@@ -1235,9 +1242,10 @@
       renderAll();
     }
 
-    // レシート貼付時は、未登録の食材・調味料も自動でカテゴリ判定してマスタ作成＋「あり」登録
+    // レシート貼付時は、未登録の食材・調味料も一括でカテゴリ判定してマスタ作成＋「あり」登録（並列ロック競合を防止）
     if (autoCreateMaster && unmatched.length > 0) {
-      unmatched.forEach(u => handleAddMasterItem(u, guessIngredientCategory(u)));
+      const bulkEntries = unmatched.map(u => ({ name: u, category: guessIngredientCategory(u) }));
+      handleBulkAddMasterItems(bulkEntries);
       const doneText = completedTaskNames.length > 0 ? `（タスク完了: ${completedTaskNames.join('・')}）` : '';
       showToast(`登録完了: ${matchedNames.concat(unmatched).join('・')}${doneText}`);
       return;
@@ -1251,7 +1259,7 @@
         {
           label: 'マスタに追加',
           onClick: () => {
-            unmatched.forEach(u => handleAddMasterItem(u, guessIngredientCategory(u)));
+            handleBulkAddMasterItems(unmatched.map(u => ({ name: u, category: guessIngredientCategory(u) })));
           }
         }
       );
@@ -1262,12 +1270,100 @@
         {
           label: '未登録も追加',
           onClick: () => {
-            unmatched.forEach(u => handleAddMasterItem(u, guessIngredientCategory(u)));
+            handleBulkAddMasterItems(unmatched.map(u => ({ name: u, category: guessIngredientCategory(u) })));
           }
         }
       );
     } else {
       showToast(`「${matchedNames.join('・')}」を「あり」に登録${doneText}`);
+    }
+  }
+
+  async function handleBulkAddMasterItems(rawEntries) {
+    const entries = (Array.isArray(rawEntries) ? rawEntries : [])
+      .map(e => ({
+        name: String((e && e.name) || '').trim(),
+        category: String((e && e.category) || '野菜・きのこ').trim() || '野菜・きのこ'
+      }))
+      .filter(e => e.name);
+    if (entries.length === 0) return;
+
+    const now = new Date().toISOString();
+    const toCreate = [];
+    const seenNorm = new Set();
+
+    entries.forEach(entry => {
+      const norm = normalizeText(entry.name);
+      if (!norm || seenNorm.has(norm)) return;
+      seenNorm.add(norm);
+
+      const existing = state.inventory.find(i => normalizeText(i.name) === norm);
+      if (existing) {
+        if (!existing.inStock) {
+          existing.inStock = true;
+          existing.status = 'あり';
+          existing.updatedAt = now;
+          openFridgeCats.add(existing.category);
+          queueStockUpdate(existing.id, 'あり');
+        }
+        return;
+      }
+
+      const tempId = 'TMP_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const newItem = {
+        id: tempId,
+        name: entry.name,
+        category: entry.category,
+        aliases: [],
+        isPerishable: !SEASONING_CATEGORIES.has(entry.category) && entry.category !== '主食・乾物',
+        status: 'あり',
+        inStock: true,
+        updatedAt: now
+      };
+      state.inventory.push(newItem);
+      openFridgeCats.add(entry.category);
+      openRestockCats.add(entry.category);
+      toCreate.push({ tempId, newItem, name: entry.name, category: entry.category });
+    });
+
+    saveCache();
+    renderAll();
+    if (toCreate.length === 0) return;
+    if (!isLiveMode()) return;
+
+    try {
+      const resp = await apiPost('bulkAddMasterItems', {
+        items: toCreate.map(c => ({ name: c.name, category: c.category, inStock: true }))
+      });
+      const returnedItems = (resp && resp.result && Array.isArray(resp.result.items)) ? resp.result.items : [];
+      toCreate.forEach(c => {
+        const matchedServer = returnedItems.find(it => normalizeText(it.name) === normalizeText(c.name));
+        if (matchedServer) {
+          const idx = state.inventory.findIndex(i => i.id === c.tempId);
+          if (idx !== -1) {
+            state.inventory[idx] = { ...c.newItem, ...matchedServer, inStock: true, status: 'あり' };
+          }
+        }
+      });
+      saveCache();
+      renderAll();
+    } catch (bulkErr) {
+      // 旧GAS（bulkAddMasterItems未対応）の場合は1件ずつ順番に保存してロック競合を完全回避！
+      for (const c of toCreate) {
+        try {
+          const singleResp = await apiPost('addMasterItem', { name: c.name, category: c.category, inStock: true });
+          if (singleResp.result && singleResp.result.item) {
+            const idx = state.inventory.findIndex(i => i.id === c.tempId);
+            if (idx !== -1) {
+              state.inventory[idx] = { ...c.newItem, ...singleResp.result.item, inStock: true, status: 'あり' };
+            }
+          }
+        } catch (singleErr) {
+          showToast(`「${c.name}」の保存に失敗: ${singleErr.message}`);
+        }
+      }
+      saveCache();
+      renderAll();
     }
   }
 

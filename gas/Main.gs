@@ -416,6 +416,16 @@ function handlePostAction_(body) {
     };
   }
 
+  // 11b. 複数の食材・調味料を1回で一括マスタ追加（調味料まとめ買い・レシート貼付時の取りこぼし防止）
+  if (action === 'bulkAddMasterItems') {
+    const res = bulkAddMasterItems_(body.items || []);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
   throw new Error('未対応の POST action です: ' + action);
 }
 

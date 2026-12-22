@@ -275,6 +275,101 @@ function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
 }
 
 /**
+ * 複数の定番食材・調味料を1回のロック＆一括書き込みで確実にマスタ登録（並列登録のロック競合・取りこぼしを完全防止）
+ */
+function bulkAddMasterItems_(rawItems) {
+  const list = Array.isArray(rawItems) ? rawItems : [];
+  if (list.length === 0) return { added: [], duplicates: [], items: [] };
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    ensureMasterAndInventoryInitialized_(ss);
+    const masterSheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    const invSheet = ss.getSheetByName(SHEET_NAMES.INVENTORY);
+
+    const mLast = masterSheet.getLastRow();
+    const existingRows = mLast >= 2 ? masterSheet.getRange(2, 1, mLast - 1, 4).getValues() : [];
+    const existingByNorm = {};
+    let maxNum = 0;
+
+    for (let i = 0; i < existingRows.length; i++) {
+      const id = String(existingRows[i][0] || '').trim();
+      const exName = String(existingRows[i][1] || '').trim();
+      const m = id.match(/^ING(\d+)$/i);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+      if (exName) {
+        existingByNorm[normalizeText_(exName)] = {
+          id: id,
+          name: exName,
+          category: String(existingRows[i][2] || '野菜・きのこ').trim(),
+          aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+        };
+      }
+    }
+
+    const now = nowIso_();
+    const newMasterRows = [];
+    const newInvRows = [];
+    const added = [];
+    const duplicates = [];
+    const resultItems = [];
+
+    list.forEach(function (entry) {
+      const name = String((entry && entry.name) || '').trim();
+      if (!name) return;
+      const category = String((entry && entry.category) || '野菜・きのこ').trim() || '野菜・きのこ';
+      const aliases = String((entry && entry.aliases) || '').trim();
+      const status = (entry && entry.inStock === false) ? STOCK_STATUS.OUT_OF_STOCK : STOCK_STATUS.IN_STOCK;
+      const norm = normalizeText_(name);
+
+      if (existingByNorm[norm]) {
+        const dupItem = existingByNorm[norm];
+        duplicates.push(dupItem);
+        resultItems.push(dupItem);
+        return;
+      }
+
+      maxNum++;
+      const newId = 'ING' + (maxNum < 100 ? ('00' + maxNum).slice(-3) : String(maxNum));
+      newMasterRows.push([newId, name, category, aliases]);
+      newInvRows.push([newId, status, now]);
+      const createdObj = {
+        id: newId,
+        name: name,
+        category: category,
+        aliases: aliases ? aliases.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [],
+        isPerishable: PERISHABLE_CATEGORIES.indexOf(category) !== -1,
+        status: status,
+        inStock: status === STOCK_STATUS.IN_STOCK,
+        updatedAt: now
+      };
+      existingByNorm[norm] = createdObj;
+      added.push(createdObj);
+      resultItems.push(createdObj);
+    });
+
+    if (newMasterRows.length > 0) {
+      masterSheet.getRange(masterSheet.getLastRow() + 1, 1, newMasterRows.length, 4).setValues(newMasterRows);
+      invSheet.getRange(invSheet.getLastRow() + 1, 1, newInvRows.length, 3).setValues(newInvRows);
+      SpreadsheetApp.flush();
+      invalidateRequestMasterCache_();
+    }
+
+    return {
+      added: added,
+      duplicates: duplicates,
+      items: resultItems
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * ④ AIが既存マスタと同一と判定した表記ゆれを自動で学習・追記する（2回目以降はAI不要で0秒一致）
  */
 function appendAliasIfNeeded_(ingredientId, rawAlias) {
