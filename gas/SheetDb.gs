@@ -208,7 +208,7 @@ function updateMasterWithRecipeIngredients() {
 function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
   const name = String(rawName || '').trim();
   if (!name) throw new Error('追加する食材名を入力してください。');
-  const category = String(rawCategory || '野菜・きのこ').trim() || '野菜・きのこ';
+  const category = String(rawCategory || '野菜').trim() || '野菜';
   const aliases = String(rawAliases || '').trim();
 
   const lock = LockService.getScriptLock();
@@ -329,7 +329,7 @@ function bulkAddMasterItems_(rawItems) {
         existingByNorm[normalizeText_(exName)] = {
           id: id,
           name: exName,
-          category: String(existingRows[i][2] || '野菜・きのこ').trim(),
+          category: String(existingRows[i][2] || '野菜').trim(),
           aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean)
         };
       }
@@ -346,7 +346,7 @@ function bulkAddMasterItems_(rawItems) {
     list.forEach(function (entry) {
       const name = String((entry && entry.name) || '').trim();
       if (!name) return;
-      const category = String((entry && entry.category) || '野菜・きのこ').trim() || '野菜・きのこ';
+      const category = String((entry && entry.category) || '野菜').trim() || '野菜';
       const aliases = String((entry && entry.aliases) || '').trim();
       const status = (entry && entry.inStock === false) ? STOCK_STATUS.OUT_OF_STOCK : STOCK_STATUS.IN_STOCK;
       const norm = normalizeText_(name);
@@ -525,6 +525,8 @@ const GAS_INGREDIENT_SYNONYMS = [
 
 function normalizeText_(raw) {
   let s = String(raw || '')
+    .replace(/^(?:🛒|🛍️?|✅|☑️)\s*/g, '')
+    .replace(/[🛒🛍\uFE0F]/g, '')
     .toLowerCase()
     .replace(/[\s\u3000]+/g, '')
     .replace(/[（(][^）)]*[）)]/g, '')

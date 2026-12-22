@@ -541,6 +541,8 @@
 
   function normalizeText(raw) {
     const base = String(raw || '')
+      .replace(/^\s*(?:🛒|🛍️?|✅|☑️)\s*/g, '')
+      .replace(/[🛒🛍\uFE0F]/g, '')
       .replace(/^\s*(?:\[[A-Za-z0-9]\]|【[A-Za-z0-9]】)\s*/g, '')
       .toLowerCase()
       .replace(/[\s\u3000]+/g, '')
@@ -911,6 +913,7 @@
   function stripTaskActionSuffix(rawTitle) {
     return String(rawTitle || '')
       .trim()
+      .replace(/^(?:🛒|🛍️?|✅|☑️)[\s\u3000]*/g, '')
       .replace(/[\s　]*(?:を)?(?:買う|かう|購入|買ってきて|買った|かった|購入済み|買ったよ)$/i, '')
       .trim();
   }
@@ -1012,6 +1015,8 @@
     target.status = 'なし';
     target.updatedAt = new Date().toISOString();
     const localTaskRes = addTaskLocally(target.name, target);
+    const localTempTask = localTaskRes.task || null;
+    let canceledBeforeSync = false;
     saveCache();
     renderAll();
 
@@ -1019,9 +1024,18 @@
       localTaskRes.added
         ? `「${target.name}」なし → 買い物リストに追加`
         : `「${target.name}」をなしに変更（買い物登録済み）`,
-      () => restoreStockAndRemoveTempTask(target.id, localTaskRes.task?.id),
+      () => {
+        canceledBeforeSync = true;
+        restoreStockAndRemoveTempTask(target.id, localTempTask?.id);
+      },
       localTaskRes.added
-        ? { label: '買わない', onClick: () => removeTaskOnly(localTaskRes.task?.id, target.name) }
+        ? {
+            label: '買わない',
+            onClick: () => {
+              canceledBeforeSync = true;
+              removeTaskOnly(localTempTask?.id, target.name);
+            }
+          }
         : null
     );
 
@@ -1034,8 +1048,13 @@
         status: 'なし',
         addToTask: true
       });
-      if (resp.taskResult && resp.taskResult.task && localTaskRes.task) {
-        localTaskRes.task.id = resp.taskResult.task.id;
+      if (resp.taskResult && resp.taskResult.task && localTempTask) {
+        const realTaskId = resp.taskResult.task.id;
+        localTempTask.id = realTaskId;
+        if (canceledBeforeSync && realTaskId) {
+          // 通信完了前に「買わない」「元に戻す」が押されていた場合はサーバー側の新規タスクも確実に削除する
+          apiPost('deleteTask', { taskId: realTaskId }).catch(() => {});
+        }
         saveCache();
       }
       setSyncState('idle', '');
@@ -1299,6 +1318,17 @@
 
     // レシート貼付時は、未登録の食材・調味料も一括でカテゴリ判定してマスタ作成＋「あり」登録（並列ロック競合を防止）
     if (autoCreateMaster && unmatched.length > 0) {
+      // 未登録食材でも買い物リストに同名未完了タスクがあれば自動で完了にする
+      unmatched.forEach(u => {
+        const normU = normalizeText(u);
+        const matchingTask = state.tasks.find(t =>
+          !t.completed && normalizeText(stripTaskActionSuffix(t.title)) === normU
+        );
+        if (matchingTask) {
+          completedTaskNames.push(matchingTask.title);
+          completeShoppingTask(matchingTask.id);
+        }
+      });
       const bulkEntries = unmatched.map(u => ({ name: u, category: guessIngredientCategory(u) }));
       handleBulkAddMasterItems(bulkEntries);
       const doneText = completedTaskNames.length > 0 ? `（タスク完了: ${completedTaskNames.join('・')}）` : '';
@@ -1338,7 +1368,7 @@
     const entries = (Array.isArray(rawEntries) ? rawEntries : [])
       .map(e => ({
         name: String((e && e.name) || '').trim(),
-        category: String((e && e.category) || '野菜・きのこ').trim() || '野菜・きのこ'
+        category: String((e && e.category) || '野菜').trim() || '野菜'
       }))
       .filter(e => e.name);
     if (entries.length === 0) return;
@@ -1630,17 +1660,24 @@
 
     const prevSnapshot = cloneObj({ inventory: state.inventory, tasks: state.tasks });
     const now = new Date().toISOString();
+    const addedTempTasks = [];
     usedIds.forEach(id => {
       const item = state.inventory.find(i => i.id === id);
       if (item) {
         item.inStock = false;
         item.status = 'なし';
         item.updatedAt = now;
-        if (addToTask) addTaskLocally(item.name, item);
+        if (addToTask) {
+          const r = addTaskLocally(item.name, item);
+          if (r.added && r.task) addedTempTasks.push(r.task);
+        }
       }
     });
     if (addToTask) {
-      cleanExtras.forEach(name => addTaskLocally(name, null));
+      cleanExtras.forEach(name => {
+        const r = addTaskLocally(name, null);
+        if (r.added && r.task) addedTempTasks.push(r.task);
+      });
     }
     saveCache();
     closeRecipeSheet();
@@ -1653,12 +1690,31 @@
 
     if (!isLiveMode()) return;
     try {
-      await apiPost('recipeDone', {
+      const resp = await apiPost('recipeDone', {
         usedIds,
         extraTaskNames: cleanExtras,
         recipeTitle: recipe.title,
         addToTask
       });
+      // サーバーで採番された本物のタスクIDを仮タスク(tmp-)へ書き戻す（直後の完了・削除操作を確実に同期させる）
+      const srvResults = Array.isArray(resp && resp.taskResults) ? resp.taskResults : [];
+      if (srvResults.length > 0 && addedTempTasks.length > 0) {
+        srvResults.forEach(tr => {
+          const srvTask = tr && tr.task;
+          if (!srvTask || !srvTask.id) return;
+          const srvNorm = normalizeText(stripTaskActionSuffix(srvTask.title));
+          const temp = addedTempTasks.find(t =>
+            String(t.id || '').startsWith('tmp-') && (
+              (srvTask.ingredientId && t.ingredientId === srvTask.ingredientId) ||
+              normalizeText(stripTaskActionSuffix(t.title)) === srvNorm
+            )
+          );
+          if (temp) {
+            temp.id = srvTask.id;
+          }
+        });
+        saveCache();
+      }
     } catch (err) {
       state.inventory = prevSnapshot.inventory;
       state.tasks = prevSnapshot.tasks;

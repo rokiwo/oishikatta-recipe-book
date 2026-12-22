@@ -351,7 +351,7 @@ function updateMasterWithRecipeIngredients() {
 function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
   const name = String(rawName || '').trim();
   if (!name) throw new Error('追加する食材名を入力してください。');
-  const category = String(rawCategory || '野菜・きのこ').trim() || '野菜・きのこ';
+  const category = String(rawCategory || '野菜').trim() || '野菜';
   const aliases = String(rawAliases || '').trim();
 
   const lock = LockService.getScriptLock();
@@ -472,7 +472,7 @@ function bulkAddMasterItems_(rawItems) {
         existingByNorm[normalizeText_(exName)] = {
           id: id,
           name: exName,
-          category: String(existingRows[i][2] || '野菜・きのこ').trim(),
+          category: String(existingRows[i][2] || '野菜').trim(),
           aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean)
         };
       }
@@ -489,7 +489,7 @@ function bulkAddMasterItems_(rawItems) {
     list.forEach(function (entry) {
       const name = String((entry && entry.name) || '').trim();
       if (!name) return;
-      const category = String((entry && entry.category) || '野菜・きのこ').trim() || '野菜・きのこ';
+      const category = String((entry && entry.category) || '野菜').trim() || '野菜';
       const aliases = String((entry && entry.aliases) || '').trim();
       const status = (entry && entry.inStock === false) ? STOCK_STATUS.OUT_OF_STOCK : STOCK_STATUS.IN_STOCK;
       const norm = normalizeText_(name);
@@ -668,6 +668,8 @@ const GAS_INGREDIENT_SYNONYMS = [
 
 function normalizeText_(raw) {
   let s = String(raw || '')
+    .replace(/^(?:🛒|🛍️?|✅|☑️)\s*/g, '')
+    .replace(/[🛒🛍\uFE0F]/g, '')
     .toLowerCase()
     .replace(/[\s\u3000]+/g, '')
     .replace(/[（(][^）)]*[）)]/g, '')
@@ -1062,11 +1064,12 @@ function getOrCreateTaskList_() {
 const PAIRCAL_SHOPPING_TAG = '[PAIRCAL_SHOPPING:1]';
 
 /**
- * 照合用にタスクタイトル末尾の「買う」などを軽く除去する
+ * 照合用にタスクタイトル先頭の買い物絵文字(🛒)や末尾の「買う」などを除去する
  */
 function stripTaskActionSuffix_(rawTitle) {
   return String(rawTitle || '')
     .trim()
+    .replace(/^(?:🛒|🛍️?|✅|☑️)[\s\u3000]*/g, '')
     .replace(/[\s　]*(?:を)?(?:買う|かう|購入|買ってきて|買った|かった|購入済み)$/i, '')
     .trim();
 }
@@ -1417,10 +1420,13 @@ function syncCompletedTasksToInventory_() {
   taskData.items.forEach(function (t) {
     if (!t.completed) return;
     const completedMs = t.completedAt ? Date.parse(t.completedAt) : 0;
+    const updatedMs = t.updatedAt ? Date.parse(t.updatedAt) : 0;
     if (!completedMs || isNaN(completedMs)) return;
 
-    // 前回同期より前の完了タスクはスキップ（永続再同期防止）
-    if (lastSyncMs && completedMs <= lastSyncMs) return;
+    // ペアカレ等の遅延同期では completed が過去時刻・updated が同期時刻になるため、
+    // 両方の新しい方（effectiveMs）で前回同期以降の更新かを判定して取りこぼしを防止する
+    const effectiveMs = (updatedMs && !isNaN(updatedMs)) ? Math.max(completedMs, updatedMs) : completedMs;
+    if (lastSyncMs && effectiveMs <= lastSyncMs) return;
 
     if (t.ingredientId) {
       const inv = invMap[t.ingredientId];
@@ -1445,6 +1451,7 @@ function syncCompletedTasksToInventory_() {
 
   // マスタ未一致の完了タスクを AI でまとめて1回判定（自動マスタ育成＆表記ゆれ学習）
   const autoCreated = [];
+  let aiClassificationFailed = false;
   if (unknownCompleted.length > 0 && hasGeminiApiKey_()) {
     try {
       const uniqueTitles = [];
@@ -1487,6 +1494,7 @@ function syncCompletedTasksToInventory_() {
         }
       });
     } catch (err) {
+      aiClassificationFailed = true;
       Logger.log('完了タスクAI判定スキップ: ' + err.message);
     }
   }
@@ -1494,7 +1502,10 @@ function syncCompletedTasksToInventory_() {
   const updates = Object.keys(updatesById).map(function (k) { return updatesById[k]; });
   const stockResult = updates.length > 0 ? bulkSetStockStatus_(updates) : { updated: [], skipped: [] };
 
-  props.setProperty(PROP_KEYS.LAST_TASK_SYNC_AT, syncStartedAt);
+  // AI判定が一時失敗した場合は LAST_TASK_SYNC_AT を進めず、次回同期で未登録食材の再判定を行えるようにする
+  if (!aiClassificationFailed) {
+    props.setProperty(PROP_KEYS.LAST_TASK_SYNC_AT, syncStartedAt);
+  }
 
   return {
     syncedAt: syncStartedAt,
