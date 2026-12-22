@@ -38,14 +38,18 @@ const STOCK_STATUS = {
   OUT_OF_STOCK: 'なし'
 };
 
-// 生鮮カテゴリ（Phase 3 の7日間未更新リセット対象）
+// 生鮮カテゴリ（Phase 3 の7日間未更新リセット対象・旧カテゴリ名も後方互換で生鮮扱い）
 const PERISHABLE_CATEGORIES = [
   '肉',
   '魚',
   '卵',
   '乳製品',
   '野菜',
-  '加工品'
+  '加工品',
+  '肉・魚',
+  '卵・乳製品',
+  '野菜・きのこ',
+  '豆腐・加工品'
 ];
 
 // スクリプトプロパティキー
@@ -2994,18 +2998,27 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
     });
   });
 
+  const totalKakeiboEntries = normalizedReceipts.reduce(function (acc, r) {
+    return acc + (Array.isArray(r.kakeiboEntries) ? r.kakeiboEntries.length : 0);
+  }, 0);
+  const totalFridgeItems = normalizedReceipts.reduce(function (acc, r) {
+    return acc + (Array.isArray(r.fridgeItems) ? r.fridgeItems.length : 0);
+  }, 0);
+  const matchedTaskList = Object.keys(matchedTaskMap).map(function (k) { return matchedTaskMap[k]; });
+
   const batchId = 'RB_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmmss') + '_' + Math.random().toString(36).slice(2, 6);
   const now = nowIso_();
   const batchData = {
     imageCount: images.length,
     modelUsed: cfg.receiptGeminiModel,
     receipts: normalizedReceipts,
-    matchedTasks: Object.keys(matchedTaskMap).map(function (k) { return matchedTaskMap[k]; })
+    matchedTasks: matchedTaskList
   };
+  // 対象が0件のステップは初期状態で done にし、日用品レシート等が永久に partial 残留するのを防ぐ
   const stepState = {
-    kakeibo: { status: 'pending', count: 0, error: '' },
-    fridge: { status: 'pending', count: 0, error: '' },
-    tasks: { status: 'pending', count: 0, error: '' }
+    kakeibo: { status: totalKakeiboEntries > 0 ? 'pending' : 'done', count: 0, error: '' },
+    fridge: { status: totalFridgeItems > 0 ? 'pending' : 'done', count: 0, error: '' },
+    tasks: { status: matchedTaskList.length > 0 ? 'pending' : 'done', count: 0, error: '' }
   };
 
   const lock = LockService.getScriptLock();

@@ -195,13 +195,13 @@
 
   const CATEGORY_THEME = {
     '肉': 'cat-meat',
-    '魚': 'cat-meat',
+    '魚': 'cat-fish',
     '卵': 'cat-egg',
-    '乳製品': 'cat-egg',
+    '乳製品': 'cat-dairy',
     '野菜': 'cat-veg',
     '加工品': 'cat-proc',
     '主食': 'cat-staple',
-    '乾物': 'cat-staple',
+    '乾物': 'cat-dry',
     '調味料': 'cat-season'
   };
 
@@ -1422,7 +1422,7 @@
         name: entry.name,
         category: entry.category,
         aliases: [],
-        isPerishable: !SEASONING_CATEGORIES.has(entry.category) && entry.category !== '主食・乾物',
+        isPerishable: !SEASONING_CATEGORIES.has(entry.category) && entry.category !== '主食' && entry.category !== '乾物',
         status: 'あり',
         inStock: true,
         updatedAt: now
@@ -1510,7 +1510,7 @@
       name: cleanName,
       category,
       aliases: [],
-      isPerishable: !SEASONING_CATEGORIES.has(category) && category !== '主食・乾物',
+      isPerishable: !SEASONING_CATEGORIES.has(category) && category !== '主食' && category !== '乾物',
       status: 'あり',
       inStock: true,
       updatedAt: now
@@ -3020,7 +3020,7 @@
     if (titleEl) titleEl.textContent = '🧾 レシート確認・編集して登録';
 
     const items = Array.isArray(resp.items) ? resp.items : [];
-    const cats = ['肉・魚', '卵・乳製品', '野菜', '加工品', '主食・乾物', '調味料'];
+    const cats = CATEGORY_ORDER.slice();
 
     const renderRow = (it, idx) => {
       const normCat = normalizeCategoryName(it.category, it.name);
@@ -3055,7 +3055,7 @@
       const empty = listEl.querySelector('.empty-state');
       if (empty) empty.remove();
       const idx = listEl.querySelectorAll('.receipt-review-row').length;
-      listEl.insertAdjacentHTML('beforeend', renderRow({ name: '', category: '野菜・きのこ', existingId: '', receiptText: '' }, idx));
+      listEl.insertAdjacentHTML('beforeend', renderRow({ name: '', category: '野菜', existingId: '', receiptText: '' }, idx));
     });
 
     const submitBtn = document.getElementById('receiptConfirmSubmitBtn');

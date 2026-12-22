@@ -315,7 +315,9 @@
       };
 
       const tWrap = card.querySelector('.rr-todo-list');
-      const matched = Array.isArray(b.matchedTasks) ? b.matchedTasks : [];
+      if (!Array.isArray(b.matchedTasks)) b.matchedTasks = [];
+      const matched = b.matchedTasks;
+      const matchedIds = new Set(matched.map((m) => m.taskId));
       if (matched.length === 0) {
         tWrap.innerHTML = '<div style="font-size:11px;color:#64748B;margin-top:4px;">自動一致した未完了ToDoはありません</div>';
       } else {
@@ -330,6 +332,28 @@
           lb.querySelector('input').onchange = (e) => { mt.checked = e.target.checked; };
           tWrap.appendChild(lb);
         });
+      }
+
+      const otherOpen = openTasks.filter((t) => !matchedIds.has(t.id));
+      if (otherOpen.length > 0) {
+        const det = document.createElement('details');
+        det.style.cssText = 'margin-top:8px;font-size:11px;color:#475569;';
+        det.innerHTML = '<summary style="cursor:pointer;font-weight:800;color:#2563EB;">＋ その他の未完了買い物タスクも選ぶ (' + otherOpen.length + '件)</summary>';
+        otherOpen.forEach((ot) => {
+          const lb = document.createElement('label');
+          lb.className = 'rr-todo-item';
+          lb.innerHTML =
+            '<input type="checkbox" style="width:18px;height:18px;flex-shrink:0;" />' +
+            '<div style="font-size:12px;font-weight:700;word-break:break-word;">' + escapeHtml(ot.title) + '</div>';
+          lb.querySelector('input').onchange = (e) => {
+            if (e.target.checked) {
+              b.matchedTasks.push({ taskId: ot.id, title: ot.title, matchedReceiptItem: '手動選択', checked: true });
+              renderModal();
+            }
+          };
+          det.appendChild(lb);
+        });
+        tWrap.appendChild(det);
       }
 
       card.querySelector('.rr-btn-success').onclick = () => handleCommit(bIdx);
