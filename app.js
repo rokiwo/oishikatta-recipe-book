@@ -3023,7 +3023,7 @@
     });
     const headerFridgeBtn = document.getElementById('headerFridgeBtn');
     if (headerFridgeBtn) headerFridgeBtn.classList.toggle('active', tabName === 'fridge');
-    const titles = { catalog: 'レシピ一覧', recipes: '作れるレシピ', fridge: '冷蔵庫', shopping: '買い物' };
+    const titles = { catalog: 'レシピ一覧', recipes: '作れるレシピ', fridge: '在庫（冷蔵庫）', shopping: '買い物' };
     document.getElementById('headerTitle').textContent = titles[tabName] || 'レシピ一覧';
     if (tabName === 'catalog' || tabName === 'recipes') {
       setTimeout(hydrateVisiblePhotos, 30);

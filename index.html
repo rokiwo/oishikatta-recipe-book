@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icon-512.png" />
   <link rel="manifest" href="./manifest.json?v=5" />
-  <link rel="stylesheet" href="./styles.css?v=30" />
+  <link rel="stylesheet" href="./styles.css?v=31" />
 </head>
 <body>
   <div class="app-shell">
@@ -28,10 +28,6 @@
         </div>
       </div>
       <div class="header-actions">
-        <button type="button" class="header-fridge-pill" id="headerFridgeBtn" title="冷蔵庫の中身を見る">
-          <span>🧊</span>
-          <span id="headerFridgeCount">0</span>
-        </button>
         <button type="button" class="header-sync-pill" id="syncBtn" title="最新データを取得">
           <svg id="syncIcon" class="sync-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
           <span>更新</span>
@@ -174,7 +170,7 @@
       </section>
     </main>
 
-    <!-- 下部ナビゲーション（4タブ：一覧・作れる・＋登録・買い物） -->
+    <!-- 下部ナビゲーション（5タブ：一覧・作れる・＋登録・在庫・買い物） -->
     <nav class="bottom-nav" aria-label="メインナビゲーション">
       <button class="nav-btn active" data-tab="catalog">
         <span class="nav-icon">📚</span>
@@ -186,9 +182,14 @@
         <span class="nav-label">作れる</span>
         <span class="nav-count ready-badge" id="navReadyCount" hidden>0</span>
       </button>
-      <button type="button" class="nav-btn nav-add-btn" id="openRegisterBtn" aria-label="レシピを登録">
+      <button type="button" class="nav-btn nav-add-btn" id="openRegisterBtn" aria-label="レシピ・食材を登録">
         <span class="nav-add-circle">＋</span>
         <span class="nav-label">登録</span>
+      </button>
+      <button class="nav-btn" data-tab="fridge">
+        <span class="nav-icon">🧊</span>
+        <span class="nav-label">在庫</span>
+        <span class="nav-count" id="navFridgeCount" hidden>0</span>
       </button>
       <button class="nav-btn" data-tab="shopping">
         <span class="nav-icon">🛒</span>
@@ -276,7 +277,7 @@
         <div class="skill-prompt-section">
           <a href="./manual.html" target="_blank" rel="noopener" class="btn-secondary full" style="display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;margin-bottom:4px;">📖 使い方・取扱説明書を開く ↗</a>
           <p class="field-help" id="aiUsageStatusText" style="text-align:right;margin-top:6px;">本日のAI利用: -- / 15回</p>
-          <p class="field-help" style="text-align:right;margin-top:2px;">アプリバージョン: <strong>v6.3</strong></p>
+          <p class="field-help" style="text-align:right;margin-top:2px;">アプリバージョン: <strong>v6.4</strong></p>
         </div>
 
         <div class="skill-prompt-section">
@@ -482,7 +483,7 @@
       }
     });
   </script>
-  <script src="./app.js?v=41"></script>
+  <script src="./app.js?v=42"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
