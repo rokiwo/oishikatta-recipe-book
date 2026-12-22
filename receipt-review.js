@@ -275,8 +275,8 @@
         '<div style="font-size:12px;font-weight:800;color:#1E40AF;margin-top:12px;">🛒 完了にする買い物ToDo</div>' +
         '<div class="rr-todo-list"></div>' +
         '<div class="rr-actions">' +
-          '<button type="button" class="rr-btn rr-btn-success" style="flex:2;" ' + (isBusy ? 'disabled' : '') + '>✅ 在庫＆ToDoに反映する</button>' +
-          '<button type="button" class="rr-btn rr-btn-danger" style="flex:1;' + (discardConfirmBatchId === b.batchId ? 'background:#DC2626;color:#fff;' : '') + '" ' + (isBusy ? 'disabled' : '') + '>' + (discardConfirmBatchId === b.batchId ? '本当に破棄？' : '🗑️ 破棄') + '</button>' +
+          '<button type="button" data-action="commit-batch" class="rr-btn rr-btn-success" style="flex:2;" ' + (isBusy ? 'disabled' : '') + '>✅ 在庫＆ToDoに反映する</button>' +
+          '<button type="button" data-action="discard-batch" class="rr-btn rr-btn-danger" style="flex:1;' + (discardConfirmBatchId === b.batchId ? 'background:#DC2626;color:#fff;' : '') + '" ' + (isBusy ? 'disabled' : '') + '>' + (discardConfirmBatchId === b.batchId ? '⚠️ 本当に破棄？' : '🗑️ 破棄') + '</button>' +
         '</div>';
 
       const fWrap = card.querySelector('.rr-fridge-list');
@@ -356,8 +356,8 @@
         tWrap.appendChild(det);
       }
 
-      card.querySelector('.rr-btn-success').onclick = () => handleCommit(bIdx);
-      card.querySelector('.rr-btn-danger').onclick = () => handleDiscard(bIdx);
+      card.querySelector('[data-action="commit-batch"]').onclick = () => handleCommit(bIdx);
+      card.querySelector('[data-action="discard-batch"]').onclick = () => handleDiscard(bIdx);
       wrap.appendChild(card);
     });
   }
