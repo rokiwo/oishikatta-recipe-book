@@ -2782,31 +2782,7 @@
   }
 
   async function handleNaturalVoiceInput(transcript) {
-    // AI有効時は自然文コマンド（購入＋消費＋買い物追加を同時処理）をGAS経由で実行
-    if (isLiveMode() && state.aiUsage && state.aiUsage.enabled && state.aiUsage.remaining > 0) {
-      setSyncState('syncing', '音声をAI解析中…');
-      showToast(`「${transcript}」を解析しています…`);
-      try {
-        const resp = await apiPost('voiceCommand', { transcript });
-        if (resp.aiUsage) state.aiUsage = resp.aiUsage;
-        if (Array.isArray(resp.inventory)) state.inventory = resp.inventory;
-        if (resp.tasks && Array.isArray(resp.tasks.items)) state.tasks = resp.tasks.items;
-        saveCache();
-        renderAll();
-        setSyncState('idle', '');
-
-        const msgs = [];
-        if (resp.purchasedNames && resp.purchasedNames.length) msgs.push(`あり: ${resp.purchasedNames.join('・')}`);
-        if (resp.consumedNames && resp.consumedNames.length) msgs.push(`なし: ${resp.consumedNames.join('・')}`);
-        if (resp.completedTasks && resp.completedTasks.length) msgs.push(`完了: ${resp.completedTasks.join('・')}`);
-        if (resp.addedTasks && resp.addedTasks.length) msgs.push(`買物追加: ${resp.addedTasks.join('・')}`);
-        showToast(msgs.length ? msgs.join(' ／ ') : '音声を処理しました');
-        return;
-      } catch (err) {
-        setSyncState('idle', '');
-        // 上限超過や未対応時はローカル音声登録にフォールバック
-      }
-    }
+    // API節約＆即時応答のため、音声登録はローカル判定のみで処理する
     handleFridgeVoiceResult(transcript, { autoCreateMaster: false });
   }
 
