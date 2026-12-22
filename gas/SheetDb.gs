@@ -232,6 +232,27 @@ function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
       const m = id.match(/^ING(\d+)$/i);
       if (m) maxNum = Math.max(maxNum, Number(m[1]));
       if (normalizeText_(exName) === normNew) {
+        // 既存マスタに既に存在する場合でも、initialInStock !== false なら在庫を確実に「あり」へ更新する
+        const wantStatus = initialInStock === false ? STOCK_STATUS.OUT_OF_STOCK : STOCK_STATUS.IN_STOCK;
+        const nowDup = nowIso_();
+        if (wantStatus === STOCK_STATUS.IN_STOCK) {
+          const iLastDup = invSheet.getLastRow();
+          let updatedInvRow = false;
+          if (iLastDup >= 2) {
+            const iVals = invSheet.getRange(2, 1, iLastDup - 1, 3).getValues();
+            for (let ri = 0; ri < iVals.length; ri++) {
+              if (String(iVals[ri][0] || '').trim() === id) {
+                invSheet.getRange(ri + 2, 2, 1, 2).setValues([[STOCK_STATUS.IN_STOCK, nowDup]]);
+                updatedInvRow = true;
+                break;
+              }
+            }
+          }
+          if (!updatedInvRow) {
+            invSheet.appendRow([id, STOCK_STATUS.IN_STOCK, nowDup]);
+          }
+          SpreadsheetApp.flush();
+        }
         return {
           added: false,
           duplicate: true,
@@ -239,7 +260,10 @@ function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
             id: id,
             name: exName,
             category: String(existingRows[i][2] || category).trim(),
-            aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean)
+            aliases: String(existingRows[i][3] || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+            status: wantStatus,
+            inStock: wantStatus === STOCK_STATUS.IN_STOCK,
+            updatedAt: nowDup
           }
         };
       }
@@ -317,6 +341,7 @@ function bulkAddMasterItems_(rawItems) {
     const added = [];
     const duplicates = [];
     const resultItems = [];
+    const dupIdsToMarkInStock = {};
 
     list.forEach(function (entry) {
       const name = String((entry && entry.name) || '').trim();
@@ -328,8 +353,20 @@ function bulkAddMasterItems_(rawItems) {
 
       if (existingByNorm[norm]) {
         const dupItem = existingByNorm[norm];
-        duplicates.push(dupItem);
-        resultItems.push(dupItem);
+        if (status === STOCK_STATUS.IN_STOCK && dupItem.id) {
+          dupIdsToMarkInStock[dupItem.id] = true;
+        }
+        const dupRes = {
+          id: dupItem.id,
+          name: dupItem.name,
+          category: dupItem.category,
+          aliases: dupItem.aliases || [],
+          status: status,
+          inStock: status === STOCK_STATUS.IN_STOCK,
+          updatedAt: now
+        };
+        duplicates.push(dupRes);
+        resultItems.push(dupRes);
         return;
       }
 
@@ -352,9 +389,42 @@ function bulkAddMasterItems_(rawItems) {
       resultItems.push(createdObj);
     });
 
+    const dupIdKeys = Object.keys(dupIdsToMarkInStock);
+    if (dupIdKeys.length > 0) {
+      const iLastB = invSheet.getLastRow();
+      const foundInvIds = {};
+      if (iLastB >= 2) {
+        const iValsB = invSheet.getRange(2, 1, iLastB - 1, 3).getValues();
+        let invChanged = false;
+        for (let ri = 0; ri < iValsB.length; ri++) {
+          const rid = String(iValsB[ri][0] || '').trim();
+          if (dupIdsToMarkInStock[rid]) {
+            foundInvIds[rid] = true;
+            if (String(iValsB[ri][1] || '').trim() !== STOCK_STATUS.IN_STOCK) {
+              iValsB[ri][1] = STOCK_STATUS.IN_STOCK;
+              iValsB[ri][2] = now;
+              invChanged = true;
+            }
+          }
+        }
+        if (invChanged) {
+          invSheet.getRange(2, 1, iValsB.length, 3).setValues(iValsB);
+        }
+      }
+      dupIdKeys.forEach(function (did) {
+        if (!foundInvIds[did]) {
+          newInvRows.push([did, STOCK_STATUS.IN_STOCK, now]);
+        }
+      });
+    }
+
     if (newMasterRows.length > 0) {
       masterSheet.getRange(masterSheet.getLastRow() + 1, 1, newMasterRows.length, 4).setValues(newMasterRows);
+    }
+    if (newInvRows.length > 0) {
       invSheet.getRange(invSheet.getLastRow() + 1, 1, newInvRows.length, 3).setValues(newInvRows);
+    }
+    if (newMasterRows.length > 0 || newInvRows.length > 0 || dupIdKeys.length > 0) {
       SpreadsheetApp.flush();
       invalidateRequestMasterCache_();
     }
@@ -414,6 +484,7 @@ function normalizeText_(raw) {
     .replace(/[（(][^）)]*[）)]/g, '')
     .replace(/[・、,／/!！?？「」『』【】]/g, '')
     .replace(/粗挽きブラックペッパー|粗びきブラックペッパー|あらびきブラックペッパー|ブラックペッパー|粗挽き黒胡椒|粗びき黒胡椒|あらびき黒胡椒|粗挽き黒こしょう|粗びき黒こしょう|あらびき黒こしょう|粗挽き黒コショウ|粗びき黒コショウ|黒胡椒|黒こしょう|黒コショウ|胡椒|コショウ/g, 'こしょう')
+    .replace(/片栗粉|かたくり粉|かたくりこ|カタクリ粉|カタクリコ/g, '片栗粉')
     .trim();
 }
 

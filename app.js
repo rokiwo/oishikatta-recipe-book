@@ -459,7 +459,7 @@
     [/鶏モモ肉|鶏もも|鶏モモ/g, '鶏もも肉'],
     [/鶏ムネ肉|鶏むね|鶏ムネ/g, '鶏むね肉'],
     [/合い挽き肉|合挽き肉|合びき肉/g, '合いびき肉'],
-    [/片栗粉|かたくり粉/g, '片栗粉'],
+    [/片栗粉|かたくり粉|かたくりこ|カタクリ粉|カタクリコ/g, '片栗粉'],
     [/生姜|ショウガ/g, 'しょうが'],
     [/大蒜|ニンニク/g, 'にんにく']
   ];
@@ -1336,6 +1336,7 @@
         items: toCreate.map(c => ({ name: c.name, category: c.category, inStock: true }))
       });
       const returnedItems = (resp && resp.result && Array.isArray(resp.result.items)) ? resp.result.items : [];
+      const dupIdsToSetInStock = [];
       toCreate.forEach(c => {
         const matchedServer = returnedItems.find(it => normalizeText(it.name) === normalizeText(c.name));
         if (matchedServer) {
@@ -1343,8 +1344,12 @@
           if (idx !== -1) {
             state.inventory[idx] = { ...c.newItem, ...matchedServer, inStock: true, status: 'あり' };
           }
+          if (matchedServer.id && matchedServer.inStock === false) {
+            dupIdsToSetInStock.push(matchedServer.id);
+          }
         }
       });
+      dupIdsToSetInStock.forEach(id => queueStockUpdate(id, 'あり'));
       saveCache();
       renderAll();
     } catch (bulkErr) {
@@ -1353,9 +1358,14 @@
         try {
           const singleResp = await apiPost('addMasterItem', { name: c.name, category: c.category, inStock: true });
           if (singleResp.result && singleResp.result.item) {
+            const srvItem = singleResp.result.item;
             const idx = state.inventory.findIndex(i => i.id === c.tempId);
             if (idx !== -1) {
-              state.inventory[idx] = { ...c.newItem, ...singleResp.result.item, inStock: true, status: 'あり' };
+              state.inventory[idx] = { ...c.newItem, ...srvItem, inStock: true, status: 'あり' };
+            }
+            // 旧GASでは重複マスタ時に在庫が「なし」のまま返るため、確実に「あり」更新も送る！
+            if (singleResp.result.duplicate && srvItem.id) {
+              queueStockUpdate(srvItem.id, 'あり');
             }
           }
         } catch (singleErr) {
@@ -1409,16 +1419,21 @@
     try {
       const resp = await apiPost('addMasterItem', { name: cleanName, category, inStock: true });
       if (resp.result && resp.result.item) {
+        const srvItem = resp.result.item;
         const idx = state.inventory.findIndex(i => i.id === tempId);
         if (idx !== -1) {
           state.inventory[idx] = {
             ...newItem,
-            ...resp.result.item,
+            ...srvItem,
             inStock: true,
             status: 'あり'
           };
           saveCache();
           renderAll();
+        }
+        // 旧GASでは重複マスタ時に在庫が「なし」のままになるため、確実に「あり」更新を送る！
+        if (resp.result.duplicate && srvItem.id) {
+          queueStockUpdate(srvItem.id, 'あり');
         }
       }
     } catch (err) {
