@@ -1,6 +1,6 @@
 // ==========================================================================
 // おいしかったレシピ帳 × 冷蔵庫（本番 v6.2.1-prod-helium）
-// Model: gemini-helium / 15 calls/day / 肉部位の誤統合防止
+// Model: gemini-helium / 15 calls/day / SPREADSHEET_ID: 15TAZLdoe...
 // ==========================================================================
 
 /**
@@ -18,7 +18,7 @@ const RECIPE_JSON_FILENAME = 'recipe.json';
 
 // 本番デフォルト設定
 const DEFAULT_PASSCODE = 'fridge2026';
-const DEFAULT_SPREADSHEET_ID = '1WVItlGFI8c9qiKfJWpc1PrqbVHTMoOT9CWmc3IGd7MM';
+const DEFAULT_SPREADSHEET_ID = '15TAZLdoeZhz1nVBziJfqAuNvrqr2KOMcRbnhrkODLsg';
 const DEFAULT_SPREADSHEET_NAME = '冷蔵庫管理_共通DB';
 const DEFAULT_TASK_LIST_TITLE = '買い物リスト';
 

@@ -13,7 +13,7 @@ const RECIPE_JSON_FILENAME = 'recipe.json';
 
 // 本番デフォルト設定
 const DEFAULT_PASSCODE = 'fridge2026';
-const DEFAULT_SPREADSHEET_ID = '1WVItlGFI8c9qiKfJWpc1PrqbVHTMoOT9CWmc3IGd7MM';
+const DEFAULT_SPREADSHEET_ID = '15TAZLdoeZhz1nVBziJfqAuNvrqr2KOMcRbnhrkODLsg';
 const DEFAULT_SPREADSHEET_NAME = '冷蔵庫管理_共通DB';
 const DEFAULT_TASK_LIST_TITLE = '買い物リスト';
 
