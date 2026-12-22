@@ -1290,7 +1290,7 @@
       return;
     }
 
-    const tempId = 'TMP_' + Date.now();
+    const tempId = 'TMP_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     const now = new Date().toISOString();
     const newItem = {
       id: tempId,

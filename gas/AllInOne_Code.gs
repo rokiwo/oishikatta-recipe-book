@@ -1,6 +1,6 @@
 // ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫（本番 v6.2.0-prod-helium）
-// Model: gemini-helium / 15 calls/day / 高速Drive保存 + 2人同期整合修正
+// おいしかったレシピ帳 × 冷蔵庫（本番 v6.2.1-prod-helium）
+// Model: gemini-helium / 15 calls/day / 肉部位の誤統合防止
 // ==========================================================================
 
 /**
@@ -9,7 +9,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = '6.2.0-prod-helium';
+const APP_VERSION = '6.2.1-prod-helium';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -1861,6 +1861,7 @@ function classifyCompletedTasksWithGemini_(rawTitles, masterItems) {
     '【食材・調味料のルール（isFoodOrSeasoning = true にするもの）】',
     '・冷蔵庫やキッチンで在庫管理する食材・調味料のみ true にする。',
     '・既存の【食材マスタ】に実質同じ食材があれば existingId にそのIDを入れ、新規なら空文字 "" にする。',
+    '・※肉の部位違い（豚こま肉／豚バラ肉／豚ロース／豚ひき肉、鶏もも肉／鶏むね肉／ささみ等）は別食材として扱い、決して別部位の existingId に統合しないこと。',
     '・standardName は量や特売表記を省いた綺麗な標準名（例:「豚こま切れ200g」→「豚こま肉」）。',
     '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の中から選ぶ。',
     '',
@@ -1922,7 +1923,7 @@ function extractReceiptIngredientsWithGemini_(base64Image, mimeType, masterItems
     '',
     '【抽出ルール】',
     '1. 食材・調味料のみを items に出力すること（重複は1件にまとめる）。',
-    '2. 下記の【既存食材マスタ】に一致する食材があれば existingId にそのIDを入れ、マスタにない食材は existingId を空文字 "" にすること。',
+    '2. 下記の【既存食材マスタ】に一致する食材があれば existingId にそのIDを入れ、マスタにない食材は existingId を空文字 "" にすること（肉の部位違い：豚こま／豚バラ／豚ロース／ひき肉、鶏もも／鶏むね等は別食材なので絶対に統合しないこと）。',
     '3. standardName は量や産地・特売語を除いた一般的な標準名にすること（例:「国産豚こま切れ」→「豚こま肉」）。',
     '4. category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' のいずれかを選ぶこと。',
     '',
@@ -1992,7 +1993,7 @@ function parseNaturalVoiceCommandWithGemini_(transcript, masterItems) {
     '3. shoppingOnly：これから買いたい・買い物リストに入れて（「ティッシュ買ってきて」「明日のパン買っといて」等）。日用品もOK。',
     '',
     '※発話が「豚こま肉とキャベツと卵」のように食材名の羅列だけの場合は、すべて purchased として扱うこと。',
-    '※既存マスタに一致する食材があれば existingId にIDを入れ、なければ "" にすること。',
+    '※既存マスタに一致する食材があれば existingId にIDを入れ、なければ "" にすること（肉の部位違い：豚こま／豚バラ／豚ロース／ひき肉、鶏もも／鶏むね等は別食材なので絶対に統合しないこと）。',
     '※category は ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶこと。',
     '',
     '【既存食材マスタ】: ' + masterListText,
