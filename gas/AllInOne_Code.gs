@@ -1,6 +1,6 @@
 // ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫（本番 v7.1.0 完全版）
-// ペアカレ(@default+買い物リスト)統合同期 + レシート家計簿バッチ + レシピ食材照合強化
+// おいしかったレシピ帳 × 冷蔵庫 × レシート一括連携（All-in-One GAS）
+// 自動結合ファイル（gas/*.gs より生成）
 // ==========================================================================
 
 /**
@@ -9,7 +9,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = 'v7.1.0';
+const APP_VERSION = 'v7.1.1';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -1153,6 +1153,37 @@ function getTargetTaskLists_() {
 
 const PAIRCAL_SHOPPING_TAG = '[PAIRCAL_SHOPPING:1]';
 
+// レシピアプリ側で除外する日用品・非食品・個人用事ワード（ペアカレ側には残したままレシピ帳だけスッキリ表示）
+const NON_FOOD_TASK_RE = /トイレットペーパー|ティッシュ|キッチンペーパー|ペーパータオル|ウェットティッシュ|おしりふき|除菌シート|洗剤|柔軟剤|漂白剤|ハイター|オキシクリーン|カビキラー|マジックリン|クイックル|フローリングシート|コロコロ|スポンジ|たわし|ブラシ|ゴミ袋|ごみ袋|水切りネット|排水口ネット|ラップ|サランラップ|クレラップ|アルミホイル|クッキングシート|ジップロック|フリーザーバッグ|アイラップ|ポリ袋|ビニール袋|レジ袋|割り箸|紙コップ|紙皿|爪楊枝|シャンプー|リンス|コンディショナー|トリートメント|ボディソープ|石鹸|ハンドソープ|洗顔|クレンジング|化粧水|乳液|美容液|クリーム|リップ|日焼け止め|制汗剤|入浴剤|歯磨き粉|歯みがき粉|歯ブラシ|フロス|マウスウォッシュ|綿棒|コットン|カミソリ|生理用品|ナプキン|オムツ|おむつ|マスク|絆創膏|バンドエイド|消毒液|湿布|目薬|風邪薬|頭痛薬|胃薬|薬|消臭剤|芳香剤|ファブリーズ|リセッシュ|防虫剤|除湿剤|虫除け|殺虫剤|カイロ|電池|乾電池|電球|ケーブル|猫砂|キャットフード|ドッグフード|ペット|コピー用紙|ノート|ボールペン|ペン|テープ|接着剤|封筒|切手|面接|面談|会議|打合せ|打ち合わせ|提出|申請|手続き|振込|振り込み|支払|引き落とし|予約|電話|連絡|メール|返信|掃除|片付け|洗濯|ゴミ出し|ごみ出し|病院|歯医者|美容院|役所|銀行|郵便局|車検|更新|解約|申込/;
+
+/**
+ * タスクがレシピアプリの買い物リストに表示・同期すべき食材・調味料関連かを判定する
+ * ・@default（マイタスク）の一般個人タスクは完全除外
+ * ・マスタ未一致の日用品・用事タスクも除外（未登録の食材は通す）
+ */
+function isRecipeRelevantTask_(rawTitle, rawNotes, matchedMaster, isDedicatedShoppingList) {
+  if (matchedMaster) return true;
+  const title = String(rawTitle || '').trim();
+  const notes = String(rawNotes || '').trim();
+  const hasShoppingMarker =
+    notes.indexOf('[PAIRCAL_SHOPPING:') !== -1 ||
+    /^(?:🛒|🛍️?)/.test(title) ||
+    notes.indexOf('冷蔵庫') !== -1 ||
+    notes.indexOf('レシピ') !== -1;
+
+  // マイタスク（@default）由来のタスクは、買い物マーカーが一切なければ個人タスクとして完全除外
+  if (!isDedicatedShoppingList && !hasShoppingMarker) {
+    return false;
+  }
+
+  // 日用品・非食品・用事ワードに該当するものはレシピ帳には表示しない（ペアカレ側には残る）
+  const clean = stripTaskActionSuffix_(title);
+  if (clean && NON_FOOD_TASK_RE.test(clean)) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * 照合用にタスクタイトル先頭の買い物絵文字(🛒)や末尾の「買う」などを除去する
  */
@@ -1198,6 +1229,8 @@ function listTasks_(includeCompleted, masterItems, options) {
   const seenTaskIds = {};
 
   targetLists.forEach(function (tl) {
+    const tlTitle = String(tl.title || '').trim();
+    const isDedicatedShoppingList = tlTitle === getConfig_().taskListTitle || /買い物|買う|ショッピング/i.test(tlTitle);
     let pageToken = null;
     for (let page = 0; page < 5; page++) {
       const reqOpts = {
@@ -1218,6 +1251,7 @@ function listTasks_(includeCompleted, masterItems, options) {
             }
             seenTaskIds[it.id] = true;
             it._listId = tl.id;
+            it._isDedicatedShoppingList = isDedicatedShoppingList;
             rawItems.push(it);
           });
         }
@@ -1230,10 +1264,14 @@ function listTasks_(includeCompleted, masterItems, options) {
     }
   });
 
-  const items = rawItems.map(function (t) {
+  const items = [];
+  rawItems.forEach(function (t) {
     const cleanTitle = stripTaskActionSuffix_(t.title);
     const matched = matchIngredientByText_(cleanTitle, masters) || matchIngredientByText_(t.title, masters);
-    return {
+    if (!opts.includeAllRawTasks && !isRecipeRelevantTask_(t.title, t.notes, matched, Boolean(t._isDedicatedShoppingList))) {
+      return;
+    }
+    items.push({
       id: t.id,
       listId: t._listId || primaryList.id,
       title: String(t.title || '').trim(),
@@ -1245,7 +1283,7 @@ function listTasks_(includeCompleted, masterItems, options) {
       ingredientId: matched ? matched.id : null,
       standardName: matched ? matched.name : null,
       category: matched ? matched.category : null
-    };
+    });
   });
 
   return {
