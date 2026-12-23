@@ -223,7 +223,7 @@ function handlePostAction_(body) {
 
   // 4. ToDoタスク完了 → 該当定番食材を自動で「あり」に更新
   if (action === 'completeTask') {
-    const completeRes = completeTaskAndSyncStock_(body.taskId || '', body.title || '');
+    const completeRes = completeTaskAndSyncStock_(body.taskId || '', body.title || '', body.listId || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -243,7 +243,7 @@ function handlePostAction_(body) {
 
   // 5. 完了済みタスクを未完了に戻す（誤タップ復元用）
   if (action === 'reopenTask') {
-    const reopenRes = reopenTask_(body.taskId || '');
+    const reopenRes = reopenTask_(body.taskId || '', body.listId || '');
     return {
       status: 'ok',
       version: APP_VERSION,
@@ -253,7 +253,7 @@ function handlePostAction_(body) {
 
   // 5b. タスク削除（「買わない」操作用）
   if (action === 'deleteTask') {
-    const delRes = deleteTask_(body.taskId || '');
+    const delRes = deleteTask_(body.taskId || '', body.listId || '');
     return {
       status: 'ok',
       version: APP_VERSION,

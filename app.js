@@ -487,18 +487,21 @@
     [/合わせみそ|合わせ味噌|赤みそ|赤味噌|白みそ|白味噌|味噌/g, 'みそ'],
     [/粗挽きぶらっくぺっぱー|粗びきぶらっくぺっぱー|あらびきぶらっくぺっぱー|ぶらっくぺっぱー|粗挽き黒胡椒|粗びき黒胡椒|あらびき黒胡椒|粗挽き黒こしょう|粗びき黒こしょう|あらびき黒こしょう|黒胡椒|黒こしょう|胡椒/g, 'こしょう'],
     [/胡麻油|ごま油|ごまあぶら/g, 'ごま油'],
-    [/さらだ油|さらだあぶら|サラダ油|植物油/g, 'さらだ油'],
+    [/さらだ油|さらだあぶら|サラダ油|揚げ焼き用油|焼き油|植物油|調理油/g, '油'],
     [/おりーぶ油|おりーぶおいる/g, 'おりーぶおいる'],
     [/上白糖|ぐらにゅー糖|きび砂糖|三温糖|さとう|砂糖/g, '砂糖'],
     [/食塩|粗塩|あらじお|しお/g, '塩'],
-    [/^(?:穀物酢|米酢|お酢|す)$/, '酢'],
+    [/^(?:穀物酢|米酢|りんご酢|お酢|す)$/, '酢'],
     [/薄力粉|中力粉|はくりきこ|こむぎこ|小麦粉/g, '小麦粉'],
     [/片栗粉|かたくり粉|かたくりこ/g, '片栗粉'],
     [/鶏がらすーぷの素|鶏がらすーぷ|とりがらすーぷの素|とりがらすーぷ|中華だし/g, '鶏がらすーぷ'],
     [/固形こんそめ|顆粒こんそめ|こんそめすーぷの素|こんそめきゅーぶ/g, 'こんそめ'],
-    [/和風顆粒だし|和風だしの素|顆粒だし|だしの素|和風だし|ほんだし/g, 'だしの素'],
-    [/麺つゆ|めんつゆ/g, 'めんつゆ'],
+    [/顆粒和風だし|和風顆粒だし|和風だしの素|顆粒だし|だしの素|和風だし|本だし|ほんだし/g, 'だしの素'],
+    [/[23]倍濃縮めんつゆ|麺つゆ|めんつゆ/g, 'めんつゆ'],
     [/ぽん酢|ぽんず|味ぽん/g, 'ぽん酢'],
+    [/鰹節|かつおぶし|花かつお/g, 'かつお節'],
+    [/温かいご飯|温かいごはん|ご飯|ごはん|白米|お米/g, '米'],
+    [/冷凍鮭の切り身|冷凍鮭|生鮭|塩鮭|さーもん|しゃけ|さけ/g, '鮭'],
     [/おろしにんにく|にんにくちゅーぶ|ちゅーぶにんにく|おろし大蒜|大蒜/g, 'にんにく'],
     [/おろししょうが|おろし生姜|しょうがちゅーぶ|ちゅーぶしょうが|生姜ちゅーぶ|ちゅーぶ生姜|生姜/g, 'しょうが'],
     [/人参/g, 'にんじん'],
@@ -509,16 +512,17 @@
     [/南瓜/g, 'かぼちゃ'],
     [/牛蒡/g, 'ごぼう'],
     [/蓮根/g, 'れんこん'],
+    [/長いも/g, '長芋'],
     [/法蓮草|ほうれん草/g, 'ほうれんそう'],
     [/じゃが芋|馬鈴薯/g, 'じゃがいも'],
     [/さつま芋|薩摩芋/g, 'さつまいも'],
-    [/長葱|白ねぎ|白葱|ながねぎ|長ねぎ/g, '長ねぎ'],
-    [/万能ねぎ|青ねぎ|小葱|小ねぎ/g, '小ねぎ'],
+    [/長葱|白ねぎ|白葱|ながねぎ|長ねぎ|刻みねぎ|きざみねぎ/g, 'ねぎ'],
+    [/万能ねぎ|青ねぎ|小葱|小ねぎ/g, 'ねぎ'],
     [/木綿豆腐|絹ごし豆腐|絹豆腐|とうふ|豆腐/g, '豆腐'],
-    [/たまご|玉子/g, '卵'],
+    [/たまご|玉子|卵黄|卵白|ゆで卵|溶き卵|生卵/g, '卵'],
     [/料理酒|清酒/g, '酒'],
     [/本みりん|味醂/g, 'みりん'],
-    [/豚こま切れ肉|豚こま切れ|豚小間切れ|豚小間肉|豚小間|豚切り落とし|豚こま/g, '豚こま肉'],
+    [/豚こま切れ肉|豚こま切れ|豚小間切れ|豚小間肉|豚小間|豚肉切り落とし|豚切り落とし|豚こま/g, '豚こま肉'],
     [/豚ばら薄切り肉|豚ばら薄切り|豚ばら肉|豚ばら/g, '豚ばら肉'],
     [/鶏もも肉|とりもも肉|とりもも|鶏もも/g, '鶏もも肉'],
     [/鶏むね肉|とりむね肉|とりむね|鶏むね/g, '鶏むね肉'],
@@ -586,19 +590,23 @@
     return false;
   }
 
-  function matchIngredient(text) {
-    const norm = normalizeText(text);
+  function matchSingleNorm(norm) {
     if (!norm) return null;
 
-    // 1. 完全一致
+    // 1. 完全一致（重複登録がある場合は「あり」を優先）
+    let exactMatch = null;
     for (const item of state.inventory) {
       const kws = [item.name].concat(item.aliases || []);
       for (const kw of kws) {
-        if (normalizeText(kw) === norm) return item;
+        if (normalizeText(kw) === norm) {
+          if (item.inStock) return item;
+          if (!exactMatch) exactMatch = item;
+        }
       }
     }
+    if (exactMatch) return exactMatch;
 
-    // 2. 長いキーワード優先の部分一致（双方向）
+    // 2. 長いキーワード優先の部分一致（双方向・在庫あり優先）
     let best = null;
     let bestScore = 0;
     for (const item of state.inventory) {
@@ -606,22 +614,40 @@
       for (const kw of kws) {
         const nkw = normalizeText(kw);
         if (!nkw || nkw.length < 2) continue;
+        let score = 0;
         if (norm.includes(nkw)) {
-          const score = nkw.length * 2;
-          if (score > bestScore) {
-            best = item;
-            bestScore = score;
-          }
+          score = nkw.length * 4 + (item.inStock ? 1 : 0);
         } else if (norm.length >= 2 && nkw.includes(norm)) {
-          const score = norm.length;
-          if (score > bestScore) {
-            best = item;
-            bestScore = score;
-          }
+          score = norm.length * 2 + (item.inStock ? 1 : 0);
+        }
+        if (score > bestScore) {
+          best = item;
+          bestScore = score;
         }
       }
     }
     return best;
+  }
+
+  function matchIngredient(text) {
+    const raw = String(text || '');
+    const primary = matchSingleNorm(normalizeText(raw));
+    if (primary && primary.inStock) return primary;
+
+    // カッコ内の代替候補（「薄力粉（または片栗粉）」「豚肉（豚バラ・豚こま・ロースなど）」等）も照合
+    const parens = [...raw.matchAll(/[（(]([^）)]+)[）)]/g)].map(m => m[1]);
+    for (const inner of parens) {
+      const alts = inner
+        .replace(/または|もしくは|でも可|可|など|お好みで|チューブ可|仕上げ用|下味用/g, '、')
+        .split(/[・、,／\/\s\u3000]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      for (const alt of alts) {
+        const altMatch = matchSingleNorm(normalizeText(alt));
+        if (altMatch && altMatch.inStock) return altMatch;
+      }
+    }
+    return primary;
   }
 
   function applyRecipeExtensions(baseRecipes) {
@@ -1011,7 +1037,7 @@
 
     if (!isLiveMode() || taskId.startsWith('tmp-')) return;
     try {
-      await apiPost('deleteTask', { taskId });
+      await apiPost('deleteTask', { taskId, listId: removed.listId || '' });
     } catch (err) {
       showToast('買い物リストからの削除に失敗: ' + err.message);
     }
@@ -1594,7 +1620,7 @@
     setSyncState('syncing', `${entries.length}件の買い物完了を保存中…`);
     try {
       await apiPost('bulkCompleteTasks', {
-        items: entries.map(e => ({ taskId: e.taskId, title: e.title }))
+        items: entries.map(e => ({ taskId: e.taskId, title: e.title, listId: e.listId || '' }))
       });
       setSyncState('idle', '');
     } catch (err) {
@@ -1602,7 +1628,7 @@
       if (/未対応の\s*POST\s*action/i.test(String(err && err.message || ''))) {
         try {
           for (const e of entries) {
-            await apiPost('completeTask', { taskId: e.taskId, title: e.title });
+            await apiPost('completeTask', { taskId: e.taskId, title: e.title, listId: e.listId || '' });
           }
           setSyncState('idle', '');
           return;
@@ -1648,6 +1674,7 @@
     if (!isLiveMode() || taskId.startsWith('tmp-')) return;
     pendingCompleteTasks.set(task.id, {
       taskId: task.id,
+      listId: task.listId || '',
       title: task.title,
       completedAt: task.completedAt
     });
@@ -1665,7 +1692,7 @@
 
     if (!isLiveMode() || taskId.startsWith('tmp-')) return;
     try {
-      await apiPost('reopenTask', { taskId: task.id });
+      await apiPost('reopenTask', { taskId: task.id, listId: task.listId || '' });
     } catch (err) {
       showToast('復元に失敗しました: ' + err.message);
     }
@@ -2482,7 +2509,7 @@
 
     if (!isLiveMode() || String(taskId).startsWith('tmp-')) return;
     try {
-      await apiPost('deleteTask', { taskId });
+      await apiPost('deleteTask', { taskId, listId: removed.listId || '' });
     } catch (err) {
       state.tasks.splice(idx, 0, removed);
       saveCache();
