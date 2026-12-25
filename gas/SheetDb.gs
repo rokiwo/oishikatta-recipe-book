@@ -1004,3 +1004,148 @@ function upsertRecipeExtension_(recipeId, kind, dataObj) {
     if (hasLock) lock.releaseLock();
   }
 }
+
+// ============================================================
+// 料理記録（作る予定・過去に作った料理一覧／夫婦共有）
+// ============================================================
+
+function formatMealDateCell_(val) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy-MM-dd');
+  }
+  const s = String(val || '').trim();
+  const m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (m) {
+    return m[1] + '-' + ('0' + Number(m[2])).slice(-2) + '-' + ('0' + Number(m[3])).slice(-2);
+  }
+  return s;
+}
+
+function ensureMealLogsSheet_(ss) {
+  const spreadsheet = ss || getOrCreateSpreadsheet_();
+  let sheet = spreadsheet.getSheetByName(SHEET_NAMES.MEAL_LOGS);
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet(SHEET_NAMES.MEAL_LOGS);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['記録ID', '日付', '区分', '料理名', 'レシピID', '状態', 'メモ', '更新日時']);
+    sheet.getRange(1, 1, 1, 8).setFontWeight('bold').setBackground('#ECFDF5');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function listMealLogs_() {
+  const ss = getOrCreateSpreadsheet_();
+  const sheet = ss.getSheetByName(SHEET_NAMES.MEAL_LOGS);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  const values = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
+  const out = [];
+  values.forEach(function (row) {
+    const id = String(row[0] || '').trim();
+    const title = String(row[3] || '').trim();
+    if (!id || !title) return;
+    const rawStatus = String(row[5] || '').trim();
+    out.push({
+      id: id,
+      date: formatMealDateCell_(row[1]),
+      mealSlot: String(row[2] || '').trim(),
+      title: title,
+      recipeId: String(row[4] || '').trim(),
+      status: rawStatus === 'planned' ? 'planned' : 'cooked',
+      memo: String(row[6] || '').trim(),
+      updatedAt: String(row[7] || '').trim()
+    });
+  });
+  out.sort(function (a, b) {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+  });
+  return out;
+}
+
+function upsertMealLog_(entry) {
+  const e = entry || {};
+  const title = String(e.title || '').trim();
+  if (!title) throw new Error('料理名を入力してください。');
+  const now = nowIso_();
+  const id = String(e.id || '').trim() || ('meal_' + Date.now() + '_' + Math.floor(Math.random() * 10000));
+  const date = formatMealDateCell_(e.date) || Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Tokyo', 'yyyy-MM-dd');
+  const mealSlot = String(e.mealSlot || '').trim();
+  const recipeId = String(e.recipeId || '').trim();
+  const status = String(e.status || '').trim() === 'planned' ? 'planned' : 'cooked';
+  const memo = String(e.memo || '').trim();
+  const rowVals = [id, date, mealSlot, title, recipeId, status, memo, now];
+
+  const lock = LockService.getScriptLock();
+  const hasLock = lock.tryLock(5000);
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ensureMealLogsSheet_(ss);
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) {
+        if (String(ids[i][0] || '').trim() === id) {
+          sheet.getRange(i + 2, 1, 1, 8).setValues([rowVals]);
+          return { id: id, date: date, mealSlot: mealSlot, title: title, recipeId: recipeId, status: status, memo: memo, updatedAt: now };
+        }
+      }
+    }
+    sheet.appendRow(rowVals);
+    return { id: id, date: date, mealSlot: mealSlot, title: title, recipeId: recipeId, status: status, memo: memo, updatedAt: now };
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+}
+
+function toggleMealLogStatus_(id, nextStatus) {
+  const targetId = String(id || '').trim();
+  if (!targetId) throw new Error('記録IDが必要です。');
+  const st = String(nextStatus || '').trim() === 'planned' ? 'planned' : 'cooked';
+  const now = nowIso_();
+
+  const lock = LockService.getScriptLock();
+  const hasLock = lock.tryLock(5000);
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ensureMealLogsSheet_(ss);
+    const lastRow = sheet.getLastRow();
+    if (lastRow > 1) {
+      const vals = sheet.getRange(2, 1, lastRow - 1, 8).getValues();
+      for (let i = 0; i < vals.length; i++) {
+        if (String(vals[i][0] || '').trim() === targetId) {
+          sheet.getRange(i + 2, 6, 1, 1).setValue(st);
+          sheet.getRange(i + 2, 8, 1, 1).setValue(now);
+          return { id: targetId, status: st, updatedAt: now };
+        }
+      }
+    }
+    throw new Error('対象の料理記録が見つかりませんでした。');
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+}
+
+function deleteMealLog_(id) {
+  const targetId = String(id || '').trim();
+  if (!targetId) throw new Error('記録IDが必要です。');
+  const lock = LockService.getScriptLock();
+  const hasLock = lock.tryLock(5000);
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ss.getSheetByName(SHEET_NAMES.MEAL_LOGS);
+    if (!sheet || sheet.getLastRow() <= 1) return { deleted: false, id: targetId };
+    const ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    for (let i = ids.length - 1; i >= 0; i--) {
+      if (String(ids[i][0] || '').trim() === targetId) {
+        sheet.deleteRow(i + 2);
+        return { deleted: true, id: targetId };
+      }
+    }
+    return { deleted: false, id: targetId };
+  } finally {
+    if (hasLock) lock.releaseLock();
+  }
+}

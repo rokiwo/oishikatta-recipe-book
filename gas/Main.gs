@@ -44,6 +44,7 @@ function doGet(e) {
         tasks = listTasks_(wantCompleted);
       }
       const recipeExtensions = getRecipeExtensions_();
+      const mealLogs = listMealLogs_();
       return jsonResponse_({
         status: 'ok',
         version: APP_VERSION,
@@ -52,7 +53,8 @@ function doGet(e) {
         inventory: inventory,
         inStockCount: inventory.filter(function (i) { return i.inStock; }).length,
         tasks: tasks,
-        recipeExtensions: recipeExtensions
+        recipeExtensions: recipeExtensions,
+        mealLogs: mealLogs
       });
     }
 
@@ -147,6 +149,14 @@ function doGet(e) {
         version: APP_VERSION,
         batches: data.batches,
         openTasks: data.openTasks
+      });
+    }
+
+    if (action === 'mealLogs') {
+      return jsonResponse_({
+        status: 'ok',
+        version: APP_VERSION,
+        mealLogs: listMealLogs_()
       });
     }
 
@@ -595,6 +605,34 @@ function handlePostAction_(body) {
   // 12k. 既存食材マスタの旧結合カテゴリ（野菜・きのこ等）を9単一カテゴリへ一括正規化
   if (action === 'migrateLegacyCategories') {
     const res = migrateLegacyMasterCategories_();
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 13. 料理記録（作る予定・過去に作った料理一覧／夫婦共有）
+  if (action === 'upsertMealLog') {
+    const item = upsertMealLog_(body.entry || body);
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      item: item
+    };
+  }
+
+  if (action === 'toggleMealLogStatus') {
+    const res = toggleMealLogStatus_(body.id || '', body.status || 'cooked');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  if (action === 'deleteMealLog') {
+    const res = deleteMealLog_(body.id || '');
     return {
       status: 'ok',
       version: APP_VERSION,

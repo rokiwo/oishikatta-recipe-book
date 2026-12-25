@@ -4,7 +4,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = 'v8.0.0';
+const APP_VERSION = 'v8.1.0';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -24,7 +24,8 @@ const SHEET_NAMES = {
   INVENTORY: '冷蔵庫在庫',
   RECIPE_EXT: 'レシピ拡張',
   RECEIPT_QUEUE: 'レシート確認待ち',
-  KAKEIBO_LEDGER: '家計簿連携明細'
+  KAKEIBO_LEDGER: '家計簿連携明細',
+  MEAL_LOGS: '料理記録'
 };
 
 // ステータス定数（あり／なし の2択のみ）
