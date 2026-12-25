@@ -203,12 +203,101 @@ function updateMasterWithRecipeIngredients() {
 }
 
 /**
+ * 食材カテゴリを必ず9単一カテゴリへ正規化（旧結合カテゴリ・AI誤分類の自動補正）
+ * 9カテゴリ: 肉 / 魚 / 卵 / 乳製品 / 野菜 / 加工品 / 主食 / 乾物 / 調味料
+ */
+function inferCategoryFromIngredientName_(rawName) {
+  const s = String(rawName || '').trim();
+  if (!s) return '野菜';
+  if (/たまご|玉子|卵|うずら/.test(s)) return '卵';
+  if (/牛乳|ミルク|チーズ|ヨーグルト|バター|マーガリン|生クリーム|ホイップ|スキムミルク|豆乳/.test(s)) return '乳製品';
+  if (/鮭|さけ|サーモン|さば|鯖|あじ|鯵|いわし|さんま|ぶり|鰤|たら|鱈|たい|鯛|まぐろ|鮪|かつお|鰹|しらす|じゃこ|ちりめん|えび|海老|いか|烏賊|たこ|蛸|ほたて|あさり|しじみ|かき|牡蠣|魚|刺身|切り身|干物|明太子|たらこ|ツナ|シーチキン/.test(s)) return '魚';
+  if (/豆腐|とうふ|厚揚げ|油揚げ|うす揚げ|納豆|こんにゃく|しらたき|ちくわ|竹輪|かまぼこ|はんぺん|かにかま|さつま揚げ|つみれ|ウインナー|ソーセージ|ハム|ベーコン|チャーシュー|サラダチキン|ミートボール|ハンバーグ|餃子|しゅうまい|キムチ|漬物|たくあん|梅干し|メンマ|ザーサイ|もずく|めかぶ/.test(s)) return '加工品';
+  if (/しょうゆ|醤油|みそ|味噌|塩|砂糖|さとう|酢|みりん|味醂|酒|料理酒|油|オイル|マヨネーズ|ケチャップ|ソース|だし|出汁|つゆ|めんつゆ|ポン酢|ぽん酢|コンソメ|鶏ガラ|鶏がら|中華だし|ウェイパー|創味|こしょう|胡椒|ペッパー|七味|一味|唐辛子|わさび|からし|マスタード|にんにくチューブ|しょうがチューブ|チューブ|カレールー|シチュー|ドレッシング|たれ|タレ|焼肉|オイスター|豆板醤|コチュジャン|甜麺醤|ナンプラー|ケチャップ|バター醤油|はちみつ|蜂蜜|ジャム|ふりかけ|お茶漬け/.test(s)) return '調味料';
+  if (/海苔|のり|わかめ|ひじき|昆布|こんぶ|かつお節|かつおぶし|花かつお|ごま|胡麻|小麦粉|薄力粉|強力粉|片栗粉|パン粉|お好み焼き粉|たこ焼き粉|ホットケーキミックス|天ぷら粉|春雨|はるさめ|マロニー|切り干し大根|高野豆腐|干ししいたけ|乾麺|乾燥|きな粉|きなこ|ナッツ|アーモンド|くるみ|レーズン|寒天|ゼラチン/.test(s)) return '乾物';
+  if (/米|ごはん|ご飯|食パン|パン|ロールパン|バゲット|うどん|そば|蕎麦|パスタ|スパゲッティ|スパゲティ|マカロニ|ラーメン|中華麺|焼きそば|そうめん|素麺|ひやむぎ|冷麺|餅|もち|シリアル|オートミール|グラノーラ|トルティーヤ|餃子の皮|春巻きの皮|ピザ生地/.test(s)) return '主食';
+  if (/豚|牛|鶏|とり|チキン|ポーク|ビーフ|ひき肉|挽肉|ミンチ|ロース|バラ|もも肉|むね肉|ささみ|手羽|スペアリブ|カルビ|タン|レバー|ハツ|ホルモン|肉/.test(s)) return '肉';
+  return '野菜';
+}
+
+function normalizeMasterCategory_(rawCat, itemName) {
+  const c = String(rawCat || '').trim();
+  const valid = ['肉', '魚', '卵', '乳製品', '野菜', '加工品', '主食', '乾物', '調味料'];
+  // 旧結合カテゴリは食材名から正確に単一カテゴリへ振り分ける
+  if (c === '肉・魚') {
+    const inf = inferCategoryFromIngredientName_(itemName);
+    return inf === '魚' ? '魚' : '肉';
+  }
+  if (c === '乳製品・卵' || c === '卵・乳製品') {
+    const inf = inferCategoryFromIngredientName_(itemName);
+    return inf === '卵' ? '卵' : '乳製品';
+  }
+  if (c === '野菜・きのこ') return '野菜';
+  if (c === '豆腐・加工品') return '加工品';
+  if (c === '主食・乾物') {
+    const inf = inferCategoryFromIngredientName_(itemName);
+    return inf === '乾物' ? '乾物' : '主食';
+  }
+  if (valid.indexOf(c) !== -1) {
+    // 明らかに誤分類されやすいケース（例：牛乳・野菜・卵・魚・加工品・調味料が「肉」になってしまった等）を食材名で救済
+    if (c === '肉' && itemName) {
+      const inf = inferCategoryFromIngredientName_(itemName);
+      if (inf !== '肉' && (inf !== '野菜' || !/豚|牛(?!乳)|鶏|とり|チキン|ポーク|ビーフ|ひき肉|挽肉|ミンチ|ロース|バラ|もも|むね|ささみ|手羽|カルビ|レバー|ホルモン|肉/.test(String(itemName)))) {
+        return inf;
+      }
+    }
+    return c;
+  }
+  return inferCategoryFromIngredientName_(itemName);
+}
+
+/**
+ * 既存スプレッドシートの「食材マスタ」に残っている旧結合カテゴリを9単一カテゴリへ一括移行
+ */
+function migrateLegacyMasterCategories_() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    ensureMasterAndInventoryInitialized_(ss);
+    const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { migratedCount: 0, changes: [] };
+
+    const vals = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+    const changes = [];
+    let dirty = false;
+    for (let i = 0; i < vals.length; i++) {
+      const name = String(vals[i][1] || '').trim();
+      const oldCat = String(vals[i][2] || '').trim();
+      if (!name) continue;
+      const newCat = normalizeMasterCategory_(oldCat, name);
+      if (newCat !== oldCat) {
+        vals[i][2] = newCat;
+        changes.push({ name: name, from: oldCat, to: newCat });
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      sheet.getRange(2, 1, vals.length, 4).setValues(vals);
+      SpreadsheetApp.flush();
+      invalidateRequestMasterCache_();
+    }
+    return { migratedCount: changes.length, changes: changes };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * アプリから新しい定番食材／調味料をマスタへ追加し、初期状態で「あり」にする
  */
 function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
   const name = String(rawName || '').trim();
   if (!name) throw new Error('追加する食材名を入力してください。');
-  const category = String(rawCategory || '野菜').trim() || '野菜';
+  const category = normalizeMasterCategory_(rawCategory, name);
   const aliases = String(rawAliases || '').trim();
 
   const lock = LockService.getScriptLock();
@@ -601,7 +690,7 @@ function getMasterItems_(forceReload) {
     const id = String(values[i][0] || '').trim();
     const name = String(values[i][1] || '').trim();
     if (!id || !name) continue;
-    const category = String(values[i][2] || 'その他').trim();
+    const category = normalizeMasterCategory_(values[i][2], name);
     const aliasesRaw = String(values[i][3] || '').trim();
     const aliases = aliasesRaw
       ? aliasesRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)

@@ -1,15 +1,10 @@
-// ==========================================================================
-// おいしかったレシピ帳 × 冷蔵庫 × レシート一括連携（All-in-One GAS）
-// 自動結合ファイル（gas/*.gs より生成）
-// ==========================================================================
-
 /**
  * おいしかったレシピ帳 × 冷蔵庫（本番）
  * ファイル: Config.gs
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = 'v7.1.1';
+const APP_VERSION = 'v8.0.0';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -362,12 +357,101 @@ function updateMasterWithRecipeIngredients() {
 }
 
 /**
+ * 食材カテゴリを必ず9単一カテゴリへ正規化（旧結合カテゴリ・AI誤分類の自動補正）
+ * 9カテゴリ: 肉 / 魚 / 卵 / 乳製品 / 野菜 / 加工品 / 主食 / 乾物 / 調味料
+ */
+function inferCategoryFromIngredientName_(rawName) {
+  const s = String(rawName || '').trim();
+  if (!s) return '野菜';
+  if (/たまご|玉子|卵|うずら/.test(s)) return '卵';
+  if (/牛乳|ミルク|チーズ|ヨーグルト|バター|マーガリン|生クリーム|ホイップ|スキムミルク|豆乳/.test(s)) return '乳製品';
+  if (/鮭|さけ|サーモン|さば|鯖|あじ|鯵|いわし|さんま|ぶり|鰤|たら|鱈|たい|鯛|まぐろ|鮪|かつお|鰹|しらす|じゃこ|ちりめん|えび|海老|いか|烏賊|たこ|蛸|ほたて|あさり|しじみ|かき|牡蠣|魚|刺身|切り身|干物|明太子|たらこ|ツナ|シーチキン/.test(s)) return '魚';
+  if (/豆腐|とうふ|厚揚げ|油揚げ|うす揚げ|納豆|こんにゃく|しらたき|ちくわ|竹輪|かまぼこ|はんぺん|かにかま|さつま揚げ|つみれ|ウインナー|ソーセージ|ハム|ベーコン|チャーシュー|サラダチキン|ミートボール|ハンバーグ|餃子|しゅうまい|キムチ|漬物|たくあん|梅干し|メンマ|ザーサイ|もずく|めかぶ/.test(s)) return '加工品';
+  if (/しょうゆ|醤油|みそ|味噌|塩|砂糖|さとう|酢|みりん|味醂|酒|料理酒|油|オイル|マヨネーズ|ケチャップ|ソース|だし|出汁|つゆ|めんつゆ|ポン酢|ぽん酢|コンソメ|鶏ガラ|鶏がら|中華だし|ウェイパー|創味|こしょう|胡椒|ペッパー|七味|一味|唐辛子|わさび|からし|マスタード|にんにくチューブ|しょうがチューブ|チューブ|カレールー|シチュー|ドレッシング|たれ|タレ|焼肉|オイスター|豆板醤|コチュジャン|甜麺醤|ナンプラー|ケチャップ|バター醤油|はちみつ|蜂蜜|ジャム|ふりかけ|お茶漬け/.test(s)) return '調味料';
+  if (/海苔|のり|わかめ|ひじき|昆布|こんぶ|かつお節|かつおぶし|花かつお|ごま|胡麻|小麦粉|薄力粉|強力粉|片栗粉|パン粉|お好み焼き粉|たこ焼き粉|ホットケーキミックス|天ぷら粉|春雨|はるさめ|マロニー|切り干し大根|高野豆腐|干ししいたけ|乾麺|乾燥|きな粉|きなこ|ナッツ|アーモンド|くるみ|レーズン|寒天|ゼラチン/.test(s)) return '乾物';
+  if (/米|ごはん|ご飯|食パン|パン|ロールパン|バゲット|うどん|そば|蕎麦|パスタ|スパゲッティ|スパゲティ|マカロニ|ラーメン|中華麺|焼きそば|そうめん|素麺|ひやむぎ|冷麺|餅|もち|シリアル|オートミール|グラノーラ|トルティーヤ|餃子の皮|春巻きの皮|ピザ生地/.test(s)) return '主食';
+  if (/豚|牛|鶏|とり|チキン|ポーク|ビーフ|ひき肉|挽肉|ミンチ|ロース|バラ|もも肉|むね肉|ささみ|手羽|スペアリブ|カルビ|タン|レバー|ハツ|ホルモン|肉/.test(s)) return '肉';
+  return '野菜';
+}
+
+function normalizeMasterCategory_(rawCat, itemName) {
+  const c = String(rawCat || '').trim();
+  const valid = ['肉', '魚', '卵', '乳製品', '野菜', '加工品', '主食', '乾物', '調味料'];
+  // 旧結合カテゴリは食材名から正確に単一カテゴリへ振り分ける
+  if (c === '肉・魚') {
+    const inf = inferCategoryFromIngredientName_(itemName);
+    return inf === '魚' ? '魚' : '肉';
+  }
+  if (c === '乳製品・卵' || c === '卵・乳製品') {
+    const inf = inferCategoryFromIngredientName_(itemName);
+    return inf === '卵' ? '卵' : '乳製品';
+  }
+  if (c === '野菜・きのこ') return '野菜';
+  if (c === '豆腐・加工品') return '加工品';
+  if (c === '主食・乾物') {
+    const inf = inferCategoryFromIngredientName_(itemName);
+    return inf === '乾物' ? '乾物' : '主食';
+  }
+  if (valid.indexOf(c) !== -1) {
+    // 明らかに誤分類されやすいケース（例：牛乳・野菜・卵・魚・加工品・調味料が「肉」になってしまった等）を食材名で救済
+    if (c === '肉' && itemName) {
+      const inf = inferCategoryFromIngredientName_(itemName);
+      if (inf !== '肉' && (inf !== '野菜' || !/豚|牛(?!乳)|鶏|とり|チキン|ポーク|ビーフ|ひき肉|挽肉|ミンチ|ロース|バラ|もも|むね|ささみ|手羽|カルビ|レバー|ホルモン|肉/.test(String(itemName)))) {
+        return inf;
+      }
+    }
+    return c;
+  }
+  return inferCategoryFromIngredientName_(itemName);
+}
+
+/**
+ * 既存スプレッドシートの「食材マスタ」に残っている旧結合カテゴリを9単一カテゴリへ一括移行
+ */
+function migrateLegacyMasterCategories_() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    throw new Error('別の更新処理が実行中です。数秒後にもう一度お試しください。');
+  }
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    ensureMasterAndInventoryInitialized_(ss);
+    const sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 2) return { migratedCount: 0, changes: [] };
+
+    const vals = sheet.getRange(2, 1, lastRow - 1, 4).getValues();
+    const changes = [];
+    let dirty = false;
+    for (let i = 0; i < vals.length; i++) {
+      const name = String(vals[i][1] || '').trim();
+      const oldCat = String(vals[i][2] || '').trim();
+      if (!name) continue;
+      const newCat = normalizeMasterCategory_(oldCat, name);
+      if (newCat !== oldCat) {
+        vals[i][2] = newCat;
+        changes.push({ name: name, from: oldCat, to: newCat });
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      sheet.getRange(2, 1, vals.length, 4).setValues(vals);
+      SpreadsheetApp.flush();
+      invalidateRequestMasterCache_();
+    }
+    return { migratedCount: changes.length, changes: changes };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
  * アプリから新しい定番食材／調味料をマスタへ追加し、初期状態で「あり」にする
  */
 function addMasterItem_(rawName, rawCategory, rawAliases, initialInStock) {
   const name = String(rawName || '').trim();
   if (!name) throw new Error('追加する食材名を入力してください。');
-  const category = String(rawCategory || '野菜').trim() || '野菜';
+  const category = normalizeMasterCategory_(rawCategory, name);
   const aliases = String(rawAliases || '').trim();
 
   const lock = LockService.getScriptLock();
@@ -760,7 +844,7 @@ function getMasterItems_(forceReload) {
     const id = String(values[i][0] || '').trim();
     const name = String(values[i][1] || '').trim();
     if (!id || !name) continue;
-    const category = String(values[i][2] || 'その他').trim();
+    const category = normalizeMasterCategory_(values[i][2], name);
     const aliasesRaw = String(values[i][3] || '').trim();
     const aliases = aliasesRaw
       ? aliasesRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean)
@@ -1457,13 +1541,21 @@ function completeTaskAndSyncStock_(taskId, fallbackTitle, listId) {
     }
   }
 
-  const matched = matchIngredientByText_(stripTaskActionSuffix_(title)) || matchIngredientByText_(title);
+  const cleanTitle = stripTaskActionSuffix_(title);
+  const matched = matchIngredientByText_(cleanTitle) || matchIngredientByText_(title);
   let stockResult = null;
+  let autoCreatedItem = null;
   if (matched) {
     stockResult = bulkSetStockStatus_(
       [{ ingredientId: matched.id, status: STOCK_STATUS.IN_STOCK, updatedAt: completedAt }],
       completedAt
     );
+  } else if (cleanTitle && !NON_FOOD_TASK_RE.test(cleanTitle)) {
+    const addedRes = addMasterItem_(cleanTitle, normalizeMasterCategory_('', cleanTitle), '', true);
+    if (addedRes && addedRes.item) {
+      autoCreatedItem = addedRes.item;
+      stockResult = { updated: [addedRes.item] };
+    }
   }
 
   return {
@@ -1471,8 +1563,70 @@ function completeTaskAndSyncStock_(taskId, fallbackTitle, listId) {
     title: title,
     completed: true,
     completedAt: completedAt,
-    matchedIngredient: matched ? { id: matched.id, name: matched.name, category: matched.category } : null,
+    matchedIngredient: matched
+      ? { id: matched.id, name: matched.name, category: matched.category }
+      : (autoCreatedItem ? { id: autoCreatedItem.id, name: autoCreatedItem.name, category: autoCreatedItem.category, autoCreated: true } : null),
     stockUpdated: stockResult ? stockResult.updated : []
+  };
+}
+
+/**
+ * ペアカレ／統合アプリ側で買い物タスクを完了した際に、冷蔵庫在庫へ即時反映する
+ * ・マスタ一致 → 在庫「あり」
+ * ・マスタ未登録かつ日用品ではない食品・調味料 → 正しい9カテゴリで自動マスタ登録＋在庫「あり」
+ * ・Google Tasks上の同一タスクがあればあわせて完了
+ */
+function syncShoppingTaskCompleted_(rawTitle, taskId, listId) {
+  const cleanTitle = stripTaskActionSuffix_(rawTitle);
+  if (!cleanTitle) {
+    return { synced: false, skippedReason: 'empty_title' };
+  }
+  if (NON_FOOD_TASK_RE.test(cleanTitle)) {
+    return { synced: false, skippedReason: 'non_food', title: cleanTitle };
+  }
+
+  const now = nowIso_();
+  const masters = getMasterItems_();
+  const matched = matchIngredientByText_(cleanTitle, masters) || matchIngredientByText_(rawTitle, masters);
+  let targetItem = null;
+  let autoCreated = false;
+
+  if (matched) {
+    bulkSetStockStatus_([{ ingredientId: matched.id, status: STOCK_STATUS.IN_STOCK, updatedAt: now }], now);
+    targetItem = { id: matched.id, name: matched.name, category: matched.category };
+  } else {
+    const inferredCat = normalizeMasterCategory_('', cleanTitle);
+    const addedRes = addMasterItem_(cleanTitle, inferredCat, '', true);
+    if (addedRes && addedRes.item) {
+      targetItem = { id: addedRes.item.id, name: addedRes.item.name, category: addedRes.item.category };
+      autoCreated = Boolean(addedRes.added);
+    }
+  }
+
+  // Google Tasks側にも未完了の同一タスクがあれば完了させる（失敗しても在庫反映は成功扱い）
+  let taskCompleted = false;
+  try {
+    if (taskId) {
+      const lists = listId ? [{ id: listId }].concat(getTargetTaskLists_()) : getTargetTaskLists_();
+      for (let i = 0; i < lists.length; i++) {
+        try {
+          Tasks.Tasks.patch({ status: 'completed', completed: now }, lists[i].id, taskId);
+          taskCompleted = true;
+          break;
+        } catch (err) {}
+      }
+    }
+    if (!taskCompleted && targetItem) {
+      const compRes = completeMatchingTasks_([targetItem.id], [targetItem.name, cleanTitle]);
+      taskCompleted = Array.isArray(compRes) && compRes.length > 0;
+    }
+  } catch (ignore) {}
+
+  return {
+    synced: Boolean(targetItem),
+    autoCreated: autoCreated,
+    taskCompleted: taskCompleted,
+    item: targetItem
   };
 }
 
@@ -1512,13 +1666,23 @@ function bulkCompleteTasksAndSyncStock_(items) {
       }
     }
     if (title) {
-      const matched = matchIngredientByText_(stripTaskActionSuffix_(title), masters) || matchIngredientByText_(title, masters);
+      const cleanT = stripTaskActionSuffix_(title);
+      const matched = matchIngredientByText_(cleanT, masters) || matchIngredientByText_(title, masters);
       if (matched) {
         stockUpdates.push({
           ingredientId: matched.id,
           status: STOCK_STATUS.IN_STOCK,
           updatedAt: now
         });
+      } else if (cleanT && !NON_FOOD_TASK_RE.test(cleanT)) {
+        const addedRes = addMasterItem_(cleanT, normalizeMasterCategory_('', cleanT), '', true);
+        if (addedRes && addedRes.item && !addedRes.added) {
+          stockUpdates.push({
+            ingredientId: addedRes.item.id,
+            status: STOCK_STATUS.IN_STOCK,
+            updatedAt: now
+          });
+        }
       }
     }
   });
@@ -2930,7 +3094,16 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
     '・既存食材マスタに一致する食材があれば existingId にIDを入れ、なければ "" にする（肉の部位違いは別食材として扱う）。',
     '・name は量や特売表記を除いた綺麗な標準名（例: 豚こま肉、牛乳、玉ねぎ）。',
     '・quantity は購入数量の目安（例: "1パック", "2本", "1袋"、不明なら "1"）。',
-    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶ（豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・ウインナー・ハム・ベーコン・キムチは必ず「加工品」）。',
+    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の9種類から正確に1つ選ぶこと（迷った時に「肉」へ入れないこと！）：',
+    '  - 肉: 豚肉・牛肉・鶏肉・ひき肉・手羽・ロース・バラ・もも・むね・ささみ等（生肉のみ）',
+    '  - 魚: 鮭・さば・あじ・ぶり・刺身・切り身・しらす・えび・いか・たこ・あさり・ツナ缶等',
+    '  - 卵: たまご・うずらの卵',
+    '  - 乳製品: 牛乳・チーズ・ヨーグルト・バター・マーガリン・生クリーム・豆乳',
+    '  - 野菜: 野菜・きのこ・果物（玉ねぎ・にんじん・キャベツ・もやし・ねぎ・しめじ・えのき・トマト等）',
+    '  - 加工品: 豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・かまぼこ・かにかま・ウインナー・ソーセージ・ハム・ベーコン・キムチ・漬物',
+    '  - 主食: 米・パン・うどん・そば・パスタ・中華麺・焼きそば・そうめん・餅',
+    '  - 乾物: 海苔・わかめ・ひじき・昆布・かつお節・ごま・小麦粉・片栗粉・パン粉・春雨',
+    '  - 調味料: 醤油・みそ・塩・砂糖・酢・みりん・酒・油・マヨネーズ・ケチャップ・ソース・だし・めんつゆ・ポン酢・コンソメ・鶏ガラ・チューブ薬味・カレールー・ドレッシング・たれ等',
     '',
     '【Google ToDo 完了候補 (matchedTasks) の厳守ルール】',
     '・下記の【未完了ToDo一覧】とレシートの購入品目を照合し、表記ゆれを吸収して一致したタスクIDを列挙すること（例: ToDo「牛乳」⇔レシート「おいしい牛乳1000ml」）。',
@@ -3069,10 +3242,12 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
       .filter(function (fi) { return fi && String(fi.name || '').trim(); })
       .map(function (fi) {
         const matchedMaster = (fi.existingId && masterById[fi.existingId]) ? masterById[fi.existingId] : null;
+        const resolvedName = matchedMaster ? matchedMaster.name : String(fi.name || '').trim();
+        const rawCat = matchedMaster ? matchedMaster.category : fi.category;
         return {
           existingId: matchedMaster ? matchedMaster.id : '',
-          name: matchedMaster ? matchedMaster.name : String(fi.name || '').trim(),
-          category: matchedMaster ? matchedMaster.category : (VALID_MASTER_CATEGORIES.indexOf(fi.category) !== -1 ? fi.category : '野菜'),
+          name: resolvedName,
+          category: normalizeMasterCategory_(rawCat, resolvedName),
           quantity: String(fi.quantity || '1').trim() || '1',
           receiptText: String(fi.receiptText || '').trim(),
           isNew: !matchedMaster,
@@ -4610,6 +4785,26 @@ function handlePostAction_(body) {
   // 12i. レシピ帳側で「冷蔵庫在庫＆ToDo分の確認待ち」を破棄（夫婦共有）
   if (action === 'discardFridgeReview') {
     const res = discardFridgeReview_(body.batchId || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12j. ペアカレ／統合アプリ側で買い物タスク完了 → 冷蔵庫在庫へ即時自動反映（未登録食材も自動マスタ登録）
+  if (action === 'syncShoppingTaskCompleted') {
+    const res = syncShoppingTaskCompleted_(body.title || '', body.taskId || '', body.listId || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12k. 既存食材マスタの旧結合カテゴリ（野菜・きのこ等）を9単一カテゴリへ一括正規化
+  if (action === 'migrateLegacyCategories') {
+    const res = migrateLegacyMasterCategories_();
     return {
       status: 'ok',
       version: APP_VERSION,

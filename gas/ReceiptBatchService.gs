@@ -182,7 +182,16 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
     '・既存食材マスタに一致する食材があれば existingId にIDを入れ、なければ "" にする（肉の部位違いは別食材として扱う）。',
     '・name は量や特売表記を除いた綺麗な標準名（例: 豚こま肉、牛乳、玉ねぎ）。',
     '・quantity は購入数量の目安（例: "1パック", "2本", "1袋"、不明なら "1"）。',
-    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' から選ぶ（豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・ウインナー・ハム・ベーコン・キムチは必ず「加工品」）。',
+    '・category は必ず ' + JSON.stringify(VALID_MASTER_CATEGORIES) + ' の9種類から正確に1つ選ぶこと（迷った時に「肉」へ入れないこと！）：',
+    '  - 肉: 豚肉・牛肉・鶏肉・ひき肉・手羽・ロース・バラ・もも・むね・ささみ等（生肉のみ）',
+    '  - 魚: 鮭・さば・あじ・ぶり・刺身・切り身・しらす・えび・いか・たこ・あさり・ツナ缶等',
+    '  - 卵: たまご・うずらの卵',
+    '  - 乳製品: 牛乳・チーズ・ヨーグルト・バター・マーガリン・生クリーム・豆乳',
+    '  - 野菜: 野菜・きのこ・果物（玉ねぎ・にんじん・キャベツ・もやし・ねぎ・しめじ・えのき・トマト等）',
+    '  - 加工品: 豆腐・厚揚げ・油揚げ・納豆・こんにゃく・ちくわ・かまぼこ・かにかま・ウインナー・ソーセージ・ハム・ベーコン・キムチ・漬物',
+    '  - 主食: 米・パン・うどん・そば・パスタ・中華麺・焼きそば・そうめん・餅',
+    '  - 乾物: 海苔・わかめ・ひじき・昆布・かつお節・ごま・小麦粉・片栗粉・パン粉・春雨',
+    '  - 調味料: 醤油・みそ・塩・砂糖・酢・みりん・酒・油・マヨネーズ・ケチャップ・ソース・だし・めんつゆ・ポン酢・コンソメ・鶏ガラ・チューブ薬味・カレールー・ドレッシング・たれ等',
     '',
     '【Google ToDo 完了候補 (matchedTasks) の厳守ルール】',
     '・下記の【未完了ToDo一覧】とレシートの購入品目を照合し、表記ゆれを吸収して一致したタスクIDを列挙すること（例: ToDo「牛乳」⇔レシート「おいしい牛乳1000ml」）。',
@@ -321,10 +330,12 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
       .filter(function (fi) { return fi && String(fi.name || '').trim(); })
       .map(function (fi) {
         const matchedMaster = (fi.existingId && masterById[fi.existingId]) ? masterById[fi.existingId] : null;
+        const resolvedName = matchedMaster ? matchedMaster.name : String(fi.name || '').trim();
+        const rawCat = matchedMaster ? matchedMaster.category : fi.category;
         return {
           existingId: matchedMaster ? matchedMaster.id : '',
-          name: matchedMaster ? matchedMaster.name : String(fi.name || '').trim(),
-          category: matchedMaster ? matchedMaster.category : (VALID_MASTER_CATEGORIES.indexOf(fi.category) !== -1 ? fi.category : '野菜'),
+          name: resolvedName,
+          category: normalizeMasterCategory_(rawCat, resolvedName),
           quantity: String(fi.quantity || '1').trim() || '1',
           receiptText: String(fi.receiptText || '').trim(),
           isNew: !matchedMaster,

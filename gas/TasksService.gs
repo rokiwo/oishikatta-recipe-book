@@ -379,13 +379,21 @@ function completeTaskAndSyncStock_(taskId, fallbackTitle, listId) {
     }
   }
 
-  const matched = matchIngredientByText_(stripTaskActionSuffix_(title)) || matchIngredientByText_(title);
+  const cleanTitle = stripTaskActionSuffix_(title);
+  const matched = matchIngredientByText_(cleanTitle) || matchIngredientByText_(title);
   let stockResult = null;
+  let autoCreatedItem = null;
   if (matched) {
     stockResult = bulkSetStockStatus_(
       [{ ingredientId: matched.id, status: STOCK_STATUS.IN_STOCK, updatedAt: completedAt }],
       completedAt
     );
+  } else if (cleanTitle && !NON_FOOD_TASK_RE.test(cleanTitle)) {
+    const addedRes = addMasterItem_(cleanTitle, normalizeMasterCategory_('', cleanTitle), '', true);
+    if (addedRes && addedRes.item) {
+      autoCreatedItem = addedRes.item;
+      stockResult = { updated: [addedRes.item] };
+    }
   }
 
   return {
@@ -393,8 +401,70 @@ function completeTaskAndSyncStock_(taskId, fallbackTitle, listId) {
     title: title,
     completed: true,
     completedAt: completedAt,
-    matchedIngredient: matched ? { id: matched.id, name: matched.name, category: matched.category } : null,
+    matchedIngredient: matched
+      ? { id: matched.id, name: matched.name, category: matched.category }
+      : (autoCreatedItem ? { id: autoCreatedItem.id, name: autoCreatedItem.name, category: autoCreatedItem.category, autoCreated: true } : null),
     stockUpdated: stockResult ? stockResult.updated : []
+  };
+}
+
+/**
+ * ペアカレ／統合アプリ側で買い物タスクを完了した際に、冷蔵庫在庫へ即時反映する
+ * ・マスタ一致 → 在庫「あり」
+ * ・マスタ未登録かつ日用品ではない食品・調味料 → 正しい9カテゴリで自動マスタ登録＋在庫「あり」
+ * ・Google Tasks上の同一タスクがあればあわせて完了
+ */
+function syncShoppingTaskCompleted_(rawTitle, taskId, listId) {
+  const cleanTitle = stripTaskActionSuffix_(rawTitle);
+  if (!cleanTitle) {
+    return { synced: false, skippedReason: 'empty_title' };
+  }
+  if (NON_FOOD_TASK_RE.test(cleanTitle)) {
+    return { synced: false, skippedReason: 'non_food', title: cleanTitle };
+  }
+
+  const now = nowIso_();
+  const masters = getMasterItems_();
+  const matched = matchIngredientByText_(cleanTitle, masters) || matchIngredientByText_(rawTitle, masters);
+  let targetItem = null;
+  let autoCreated = false;
+
+  if (matched) {
+    bulkSetStockStatus_([{ ingredientId: matched.id, status: STOCK_STATUS.IN_STOCK, updatedAt: now }], now);
+    targetItem = { id: matched.id, name: matched.name, category: matched.category };
+  } else {
+    const inferredCat = normalizeMasterCategory_('', cleanTitle);
+    const addedRes = addMasterItem_(cleanTitle, inferredCat, '', true);
+    if (addedRes && addedRes.item) {
+      targetItem = { id: addedRes.item.id, name: addedRes.item.name, category: addedRes.item.category };
+      autoCreated = Boolean(addedRes.added);
+    }
+  }
+
+  // Google Tasks側にも未完了の同一タスクがあれば完了させる（失敗しても在庫反映は成功扱い）
+  let taskCompleted = false;
+  try {
+    if (taskId) {
+      const lists = listId ? [{ id: listId }].concat(getTargetTaskLists_()) : getTargetTaskLists_();
+      for (let i = 0; i < lists.length; i++) {
+        try {
+          Tasks.Tasks.patch({ status: 'completed', completed: now }, lists[i].id, taskId);
+          taskCompleted = true;
+          break;
+        } catch (err) {}
+      }
+    }
+    if (!taskCompleted && targetItem) {
+      const compRes = completeMatchingTasks_([targetItem.id], [targetItem.name, cleanTitle]);
+      taskCompleted = Array.isArray(compRes) && compRes.length > 0;
+    }
+  } catch (ignore) {}
+
+  return {
+    synced: Boolean(targetItem),
+    autoCreated: autoCreated,
+    taskCompleted: taskCompleted,
+    item: targetItem
   };
 }
 
@@ -434,13 +504,23 @@ function bulkCompleteTasksAndSyncStock_(items) {
       }
     }
     if (title) {
-      const matched = matchIngredientByText_(stripTaskActionSuffix_(title), masters) || matchIngredientByText_(title, masters);
+      const cleanT = stripTaskActionSuffix_(title);
+      const matched = matchIngredientByText_(cleanT, masters) || matchIngredientByText_(title, masters);
       if (matched) {
         stockUpdates.push({
           ingredientId: matched.id,
           status: STOCK_STATUS.IN_STOCK,
           updatedAt: now
         });
+      } else if (cleanT && !NON_FOOD_TASK_RE.test(cleanT)) {
+        const addedRes = addMasterItem_(cleanT, normalizeMasterCategory_('', cleanT), '', true);
+        if (addedRes && addedRes.item && !addedRes.added) {
+          stockUpdates.push({
+            ingredientId: addedRes.item.id,
+            status: STOCK_STATUS.IN_STOCK,
+            updatedAt: now
+          });
+        }
       }
     }
   });

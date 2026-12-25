@@ -582,6 +582,26 @@ function handlePostAction_(body) {
     };
   }
 
+  // 12j. ペアカレ／統合アプリ側で買い物タスク完了 → 冷蔵庫在庫へ即時自動反映（未登録食材も自動マスタ登録）
+  if (action === 'syncShoppingTaskCompleted') {
+    const res = syncShoppingTaskCompleted_(body.title || '', body.taskId || '', body.listId || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  // 12k. 既存食材マスタの旧結合カテゴリ（野菜・きのこ等）を9単一カテゴリへ一括正規化
+  if (action === 'migrateLegacyCategories') {
+    const res = migrateLegacyMasterCategories_();
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
   throw new Error('未対応の POST action です: ' + action);
 }
 
