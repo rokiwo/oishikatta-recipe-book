@@ -4,7 +4,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = 'v8.1.1';
+const APP_VERSION = 'v8.1.2';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -2630,6 +2630,66 @@ function saveOrUpdateRecipeInDrive_(recipeId, kind, inputObj) {
   return merged;
 }
 
+/**
+ * レシピをGoogleドライブのゴミ箱へ移動し、索引ファイル・キャッシュ・拡張シートからも削除
+ */
+function deleteRecipeInDrive_(recipeId, hintFolderId) {
+  const rid = String(recipeId || '').trim();
+  if (!rid) throw new Error('削除するレシピIDが指定されていません。');
+  const cfg = getConfig_();
+  const rootFolder = DriveApp.getFolderById(cfg.recipeFolderId);
+
+  let trashedFolder = false;
+  const recipeFolder = findRecipeFolderById_(rootFolder, rid, String(hintFolderId || '').trim());
+  if (recipeFolder) {
+    try {
+      recipeFolder.setTrashed(true);
+      trashedFolder = true;
+    } catch (err) {
+      Logger.log('レシピフォルダ削除エラー: ' + err.message);
+    }
+  }
+
+  // 索引ファイル (_recipes_index.json) と分割キャッシュから該当レシピを即除去
+  try {
+    const cache = CacheService.getScriptCache();
+    const idxPayload = readChunkedRecipeCache_(cache) || readRecipeIndexFile_(rootFolder);
+    if (idxPayload && Array.isArray(idxPayload.recipes)) {
+      const nextList = idxPayload.recipes.filter(function (r) { return r && r.id !== rid; });
+      const updatedPayload = {
+        folderId: rootFolder.getId(),
+        folderName: rootFolder.getName(),
+        count: nextList.length,
+        cached: false,
+        recipes: nextList
+      };
+      writeRecipeIndexFile_(rootFolder, updatedPayload);
+      writeChunkedRecipeCache_(cache, updatedPayload);
+    } else {
+      clearChunkedRecipeCache_(cache);
+    }
+  } catch (e) {
+    try { clearChunkedRecipeCache_(CacheService.getScriptCache()); } catch (ignore) {}
+  }
+
+  // レシピ拡張シートに該当行があれば削除
+  try {
+    const ss = getOrCreateSpreadsheet_();
+    const sheet = ensureRecipeExtSheet_(ss);
+    const lastRow = sheet.getLastRow();
+    if (lastRow >= 2) {
+      const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = ids.length - 1; i >= 0; i--) {
+        if (String(ids[i][0] || '').trim() === rid) {
+          sheet.deleteRow(i + 2);
+        }
+      }
+    }
+  } catch (ignore) {}
+
+  return { deleted: true, recipeId: rid, trashedFolder: trashedFolder };
+}
+
 
 /**
  * 冷蔵庫管理・レシピ・買い物リスト統合連携アプリ
@@ -4983,6 +5043,15 @@ function handlePostAction_(body) {
 
   if (action === 'deleteMealLog') {
     const res = deleteMealLog_(body.id || '');
+    return {
+      status: 'ok',
+      version: APP_VERSION,
+      result: res
+    };
+  }
+
+  if (action === 'deleteRecipe') {
+    const res = deleteRecipeInDrive_(body.recipeId || body.id || '', body.recipeFolderId || '');
     return {
       status: 'ok',
       version: APP_VERSION,
