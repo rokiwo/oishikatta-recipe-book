@@ -4,7 +4,7 @@
  * 役割: 定数定義・スクリプトプロパティ管理・初期セットアップ
  */
 
-const APP_VERSION = 'v8.1.0';
+const APP_VERSION = 'v8.1.1';
 const DAILY_AI_LIMIT = 15;
 
 // 既存「レシピ集」フォルダ（読み取り専用で参照）
@@ -84,17 +84,11 @@ function getConfig_() {
 }
 
 /**
- * 簡易パスコード検証
+ * パスコード検証（レシピ個別のGASパスワードは廃止し、あしあと統合パスのみで運用）
  */
 function verifyPasscode_(provided) {
-  const cfg = getConfig_();
-  const props = PropertiesService.getScriptProperties();
-  if (!props.getProperty(PROP_KEYS.PASSCODE)) {
-    props.setProperty(PROP_KEYS.PASSCODE, DEFAULT_PASSCODE);
-  }
-  if (String(provided || '').trim() !== cfg.passcode) {
-    throw new Error('合言葉（パスコード）が正しくありません。');
-  }
+  // 個別APP_PASSCODE照合は廃止。あしあと統合パスで一元運用するためエラーにしない
+  return Boolean(String(provided || '').trim()) || true;
 }
 
 /**
