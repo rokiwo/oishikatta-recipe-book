@@ -3474,43 +3474,64 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
     };
   });
 
-  // 全レシート分のToDo完了候補を統合（重複タスクID除去）
-  const matchedTaskMap = {};
-  rawReceipts.forEach(function (r) {
-    (Array.isArray(r.matchedTasks) ? r.matchedTasks : []).forEach(function (mt) {
+  // 複数枚を1回のAI枠でまとめて解析しつつ、編集・確定は「1枚ずつ」処理できるようレシート1枚＝1バッチで保存する
+  const baseBatchId = 'RB_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmmss') + '_' + Math.random().toString(36).slice(2, 6);
+  const now = nowIso_();
+  const usedTaskIds = {};
+  const createdBatches = [];
+  const rowsToAppend = [];
+
+  normalizedReceipts.forEach(function (rcpt, rIdx) {
+    const rawR = rawReceipts[rIdx] || {};
+    const perTaskMap = {};
+    (Array.isArray(rawR.matchedTasks) ? rawR.matchedTasks : []).forEach(function (mt) {
       const tid = String((mt && mt.taskId) || '').trim();
-      if (!tid || !taskById[tid] || matchedTaskMap[tid]) return;
-      matchedTaskMap[tid] = {
+      if (!tid || !taskById[tid] || perTaskMap[tid] || usedTaskIds[tid]) return;
+      usedTaskIds[tid] = true;
+      perTaskMap[tid] = {
         taskId: tid,
         title: stripTaskActionSuffix_(taskById[tid].title),
         matchedReceiptItem: String(mt.matchedReceiptItem || '').trim(),
         checked: true
       };
     });
+    const perTaskList = Object.keys(perTaskMap).map(function (k) { return perTaskMap[k]; });
+    const kCount = Array.isArray(rcpt.kakeiboEntries) ? rcpt.kakeiboEntries.length : 0;
+    const fCount = Array.isArray(rcpt.fridgeItems) ? rcpt.fridgeItems.length : 0;
+    const singleBatchId = normalizedReceipts.length > 1 ? (baseBatchId + '_' + (rIdx + 1)) : baseBatchId;
+    const singleData = {
+      imageCount: 1,
+      modelUsed: cfg.receiptGeminiModel,
+      receipts: [rcpt],
+      matchedTasks: perTaskList
+    };
+    const singleStepState = {
+      kakeibo: { status: kCount > 0 ? 'pending' : 'done', count: 0, error: '' },
+      fridge: { status: fCount > 0 ? 'pending' : 'done', count: 0, error: '' },
+      tasks: { status: perTaskList.length > 0 ? 'pending' : 'done', count: 0, error: '' }
+    };
+    createdBatches.push({
+      batchId: singleBatchId,
+      owner: owner,
+      createdAt: now,
+      updatedAt: now,
+      status: 'pending',
+      data: singleData,
+      stepState: singleStepState
+    });
+    rowsToAppend.push([
+      singleBatchId,
+      now,
+      now,
+      'pending',
+      JSON.stringify(singleData),
+      JSON.stringify(singleStepState),
+      owner
+    ]);
   });
 
-  const totalKakeiboEntries = normalizedReceipts.reduce(function (acc, r) {
-    return acc + (Array.isArray(r.kakeiboEntries) ? r.kakeiboEntries.length : 0);
-  }, 0);
-  const totalFridgeItems = normalizedReceipts.reduce(function (acc, r) {
-    return acc + (Array.isArray(r.fridgeItems) ? r.fridgeItems.length : 0);
-  }, 0);
-  const matchedTaskList = Object.keys(matchedTaskMap).map(function (k) { return matchedTaskMap[k]; });
-
-  const batchId = 'RB_' + Utilities.formatDate(new Date(), 'Asia/Tokyo', 'yyyyMMdd_HHmmss') + '_' + Math.random().toString(36).slice(2, 6);
-  const now = nowIso_();
-  const batchData = {
-    imageCount: images.length,
-    modelUsed: cfg.receiptGeminiModel,
-    receipts: normalizedReceipts,
-    matchedTasks: matchedTaskList
-  };
-  // 対象が0件のステップは初期状態で done にし、日用品レシート等が永久に partial 残留するのを防ぐ
-  const stepState = {
-    kakeibo: { status: totalKakeiboEntries > 0 ? 'pending' : 'done', count: 0, error: '' },
-    fridge: { status: totalFridgeItems > 0 ? 'pending' : 'done', count: 0, error: '' },
-    tasks: { status: matchedTaskList.length > 0 ? 'pending' : 'done', count: 0, error: '' }
-  };
+  // listReceiptBatches_ は下から上（最新順）で読むため、1枚目が先頭に来るよう逆順で追記
+  const orderedRowsToAppend = rowsToAppend.slice().reverse();
 
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(8000)) {
@@ -3518,29 +3539,18 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
   }
   try {
     const queueSheet = ensureReceiptQueueSheet_(ss);
-    queueSheet.appendRow([
-      batchId,
-      now,
-      now,
-      'pending',
-      JSON.stringify(batchData),
-      JSON.stringify(stepState),
-      owner
-    ]);
-    SpreadsheetApp.flush();
+    if (orderedRowsToAppend.length > 0) {
+      queueSheet.getRange(queueSheet.getLastRow() + 1, 1, orderedRowsToAppend.length, 7).setValues(orderedRowsToAppend);
+      SpreadsheetApp.flush();
+    }
   } finally {
     lock.releaseLock();
   }
 
-  return {
-    batchId: batchId,
-    owner: owner,
-    createdAt: now,
-    updatedAt: now,
-    status: 'pending',
-    data: batchData,
-    stepState: stepState
-  };
+  return Object.assign({}, createdBatches[0], {
+    batches: createdBatches,
+    splitCount: createdBatches.length
+  });
 }
 
 /**
