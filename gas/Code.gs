@@ -923,30 +923,79 @@ function getInventoryJoined_() {
  * 1. 完全一致を最優先
  * 2. 部分一致は長いキーワード優先（誤爆防止）
  */
+function canonicalizeFoodNorm_(norm) {
+  return String(norm || '')
+    .replace(/玉葱|玉ねぎ|タマネギ/g, 'たまねぎ')
+    .replace(/人参/g, 'にんじん')
+    .replace(/醤油/g, 'しょうゆ')
+    .replace(/味噌/g, 'みそ')
+    .replace(/玉子|卵/g, 'たまご')
+    .replace(/豆腐/g, 'とうふ')
+    .replace(/生姜/g, 'しょうが')
+    .replace(/胡麻/g, 'ごま')
+    .replace(/葱/g, 'ねぎ')
+    .replace(/大根/g, 'だいこん')
+    .replace(/油揚げ/g, 'あぶらあげ')
+    .replace(/パン粉|ぱん粉/g, 'ぱんこ')
+    .replace(/米粉|こめ粉/g, 'こめこ')
+    .replace(/ごま油|胡麻油/g, 'ごまあぶら')
+    .replace(/牛乳/g, 'ぎゅうにゅう')
+    .replace(/甘酒/g, 'あまざけ')
+    .replace(/塩昆布/g, 'しおこんぶ')
+    .replace(/塩麹/g, 'しおこうじ')
+    .replace(/塩こしょう|塩コショウ|塩胡椒/g, 'しおこしょう')
+    .replace(/切り干し/g, 'きりぼし')
+    .replace(/鶏ガラ|鶏がら/g, 'とりがら');
+}
+
+function isFalseFoodSubstringMatch_(targetCanon, kwCanon) {
+  if (!targetCanon || !kwCanon || targetCanon === kwCanon) return false;
+  // 玉ねぎ系 ↔ ねぎ系 は完全に別食材（たまねぎの中に「ねぎ」が含まれる誤爆を防止）
+  if (targetCanon.indexOf('たまねぎ') !== -1 && (kwCanon === 'ねぎ' || kwCanon === 'ながねぎ' || kwCanon === 'あおねぎ' || kwCanon === 'しろねぎ' || kwCanon === 'こねぎ')) return true;
+  if (kwCanon.indexOf('たまねぎ') !== -1 && targetCanon === 'ねぎ') return true;
+  // ごま油 ↔ ごま・油
+  if (targetCanon.indexOf('ごまあぶら') !== -1 && (kwCanon === 'ごま' || kwCanon === 'あぶら' || kwCanon === '油')) return true;
+  // パン粉 ↔ パン / 米粉 ↔ 米
+  if (targetCanon.indexOf('ぱんこ') !== -1 && kwCanon === 'ぱん') return true;
+  if (targetCanon.indexOf('こめこ') !== -1 && (kwCanon === 'こめ' || kwCanon === '米')) return true;
+  // 切り干し大根・かいわれ大根 ↔ 大根
+  if ((targetCanon.indexOf('きりぼし') !== -1 || targetCanon.indexOf('かいわれ') !== -1) && kwCanon === 'だいこん') return true;
+  // 油揚げ ↔ 油
+  if (targetCanon.indexOf('あぶらあげ') !== -1 && (kwCanon === 'あぶら' || kwCanon === '油')) return true;
+  // 甘酒 ↔ 酒 / 塩昆布・塩麹・塩こしょう ↔ 塩
+  if (targetCanon.indexOf('あまざけ') !== -1 && (kwCanon === 'さけ' || kwCanon === '酒')) return true;
+  if ((targetCanon.indexOf('しおこんぶ') !== -1 || targetCanon.indexOf('しおこうじ') !== -1 || targetCanon.indexOf('しおこしょう') !== -1) && (kwCanon === 'しお' || kwCanon === '塩')) return true;
+  // 牛乳 ↔ 牛肉 / 鶏ガラスープ ↔ 鶏肉
+  if (targetCanon.indexOf('ぎゅうにゅう') !== -1 && (kwCanon.indexOf('ぎゅう') !== -1 || kwCanon.indexOf('牛') !== -1) && kwCanon.indexOf('ぎゅうにゅう') === -1) return true;
+  if (targetCanon.indexOf('とりがら') !== -1 && (kwCanon === 'とり' || kwCanon === 'とりにく' || kwCanon === '鶏肉')) return true;
+  return false;
+}
+
 function matchIngredientByText_(text, masterItems) {
-  const normalized = normalizeText_(text);
+  const normalized = canonicalizeFoodNorm_(normalizeText_(text));
   if (!normalized) return null;
 
   const list = masterItems || getMasterItems_();
 
-  // 1. 完全一致
+  // 1. 完全一致（漢字・かな揺れ吸収）
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     for (let j = 0; j < item.keywords.length; j++) {
-      if (normalizeText_(item.keywords[j]) === normalized) {
+      if (canonicalizeFoodNorm_(normalizeText_(item.keywords[j])) === normalized) {
         return item;
       }
     }
   }
 
-  // 2. 部分一致（キーワード長降順）
+  // 2. 部分一致（誤爆ペア除外・キーワード長降順）
   let bestMatch = null;
   let bestLen = 0;
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     for (let j = 0; j < item.keywords.length; j++) {
-      const kw = normalizeText_(item.keywords[j]);
+      const kw = canonicalizeFoodNorm_(normalizeText_(item.keywords[j]));
       if (!kw || kw.length < 2) continue;
+      if (isFalseFoodSubstringMatch_(normalized, kw)) continue;
       if (normalized.indexOf(kw) !== -1 && kw.length > bestLen) {
         bestMatch = item;
         bestLen = kw.length;
