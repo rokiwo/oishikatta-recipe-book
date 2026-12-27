@@ -5235,6 +5235,17 @@ function handlePostAction_(body) {
     };
   }
 
+  // 14. 個人Googleドライブ自動バックアップ（01_ゆうと用 / 02_さや用）＆ アプリ全体JSON保存（03_アプリ全体のデータ保存）
+  if (
+    action === 'personalDrivePing' ||
+    action === 'personalDriveListBackups' ||
+    action === 'personalDriveLoadBackup' ||
+    action === 'personalDriveSaveBackup' ||
+    action === 'saveFullAppBackupJson'
+  ) {
+    return pb_handlePersonalDriveAction_(action, body);
+  }
+
   throw new Error('未対応の POST action です: ' + action);
 }
 
@@ -5328,4 +5339,873 @@ function runPhase1SmokeTest() {
   Logger.log('完了同期結果: ' + JSON.stringify(comp));
 
   Logger.log('=== Phase 1 スモークテスト完了 ===');
+}
+
+// =========================================================================
+// 14. 個人Googleドライブ自動バックアップ（01_ゆうと用 / 02_さや用）
+//     ＆ アプリ全体JSON同時保存（03_アプリ全体のデータ保存）
+// =========================================================================
+
+const PB_DEFAULT_FOLDER_YUTO = '1l1kov-KzHVYi4r7evDNh0a69HmktgWx3';
+const PB_DEFAULT_FOLDER_SAYA = '1a-_MO0lcIpRZAF1TBmKK7N8PtR78xkfN';
+const PB_DEFAULT_FOLDER_FULL_APP = '1UlyQ_Oi1fjs6-FzZ4Tfwh9i0JtkJnETY';
+const PB_MONTHLY_SHEETS_SUBFOLDER_NAME = '月別家計簿';
+const PB_LATEST_BACKUP_FILENAME = 'ashiato_personal_latest.json';
+const PB_GEMINI_REPORT_DOC_NAME = 'あしあと_家計相談レポート';
+const PB_DAILY_PREFIX = 'ashiato_personal_';
+const PB_MAX_DAILY_SNAPSHOTS = 14;
+const PB_MAX_MONTHLY_SHEETS_PER_RUN = 6;
+const PB_PROP_MONTH_HASHES_KEY = 'ASHIATO_PB_MONTH_HASHES_V2';
+const PB_PROP_REPORT_HASH_KEY = 'ASHIATO_PB_REPORT_HASH_V2';
+const PB_PROP_GEMINI_DOC_ID_KEY = 'ASHIATO_PB_GEMINI_DOC_ID_V2';
+
+function pb_defaultFolderIdForOwner_(owner) {
+  return String(owner || '').toLowerCase() === 'saya' ? PB_DEFAULT_FOLDER_SAYA : PB_DEFAULT_FOLDER_YUTO;
+}
+
+function pb_parseFolderTarget_(raw, owner) {
+  const s = String(raw || '').trim();
+  const fallbackId = pb_defaultFolderIdForOwner_(owner);
+  if (!s || s === 'あしあと_個人バックアップ') {
+    return { folderName: 'あしあと_個人バックアップ', folderId: fallbackId };
+  }
+  const urlMatch = s.match(/\/folders\/([a-zA-Z0-9_-]{15,})/);
+  if (urlMatch && urlMatch[1]) {
+    return { folderName: 'あしあと_個人バックアップ', folderId: urlMatch[1] };
+  }
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(s) && s.indexOf('あしあと') === -1) {
+    return { folderName: 'あしあと_個人バックアップ', folderId: s };
+  }
+  return { folderName: s, folderId: '' };
+}
+
+function pb_resolveBackupFolder_(folderName, folderId) {
+  if (folderId) {
+    try {
+      const byId = DriveApp.getFolderById(folderId);
+      if (byId && !byId.isTrashed()) return byId;
+    } catch (ignore) {}
+  }
+  const name = String(folderName || '').trim() || 'あしあと_個人バックアップ';
+  const it = DriveApp.getRootFolder().getFoldersByName(name);
+  while (it.hasNext()) {
+    const f = it.next();
+    if (!f.isTrashed()) return f;
+  }
+  return DriveApp.getRootFolder().createFolder(name);
+}
+
+function pb_findFileByExactName_(folder, filename) {
+  const it = folder.getFilesByName(filename);
+  let newest = null;
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    if (!newest || f.getLastUpdated().getTime() > newest.getLastUpdated().getTime()) {
+      newest = f;
+    }
+  }
+  return newest;
+}
+
+function pb_upsertJsonFile_(folder, filename, jsonStr) {
+  const existing = pb_findFileByExactName_(folder, filename);
+  if (existing) {
+    existing.setContent(jsonStr);
+    return existing;
+  }
+  return folder.createFile(filename, jsonStr, 'application/json');
+}
+
+function pb_pruneOldDailyFiles_(folder, regex, keepCount) {
+  const dailyFiles = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    const name = f.getName();
+    if (regex.test(name)) {
+      dailyFiles.push({ file: f, name: name });
+    }
+  }
+  dailyFiles.sort(function (a, b) {
+    return a.name < b.name ? 1 : (a.name > b.name ? -1 : 0);
+  });
+  for (let i = keepCount; i < dailyFiles.length; i++) {
+    try { dailyFiles[i].file.setTrashed(true); } catch (ignore) {}
+  }
+}
+
+function pb_listBackupFilesInFolder_(folder) {
+  const out = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    const name = f.getName();
+    if (name !== PB_LATEST_BACKUP_FILENAME && !/^ashiato_personal_\d{4}-\d{2}-\d{2}\.json$/.test(name)) {
+      continue;
+    }
+    const isLatest = name === PB_LATEST_BACKUP_FILENAME;
+    const dateMatch = name.match(/^ashiato_personal_(\d{4}-\d{2}-\d{2})\.json$/);
+    out.push({
+      fileId: f.getId(),
+      name: name,
+      isLatest: isLatest,
+      snapshotDate: dateMatch ? dateMatch[1] : null,
+      updatedAt: f.getLastUpdated().toISOString(),
+      sizeBytes: f.getSize()
+    });
+  }
+  out.sort(function (a, b) {
+    if (a.isLatest && !b.isLatest) return -1;
+    if (!a.isLatest && b.isLatest) return 1;
+    return a.updatedAt < b.updatedAt ? 1 : (a.updatedAt > b.updatedAt ? -1 : 0);
+  });
+  return out;
+}
+
+function pb_countTransactions_(payload) {
+  try {
+    if (payload && payload.kakeiboStore && Array.isArray(payload.kakeiboStore.transactions)) {
+      return payload.kakeiboStore.transactions.length;
+    }
+  } catch (ignore) {}
+  return 0;
+}
+
+function pb_countAccounts_(payload) {
+  try {
+    if (payload && payload.kakeiboStore && Array.isArray(payload.kakeiboStore.accounts)) {
+      return payload.kakeiboStore.accounts.length;
+    }
+  } catch (ignore) {}
+  return 0;
+}
+
+function pb_buildAccountMaps_(accounts) {
+  const nameMap = {};
+  const objMap = {};
+  (Array.isArray(accounts) ? accounts : []).forEach(function (a) {
+    if (a && a.id) {
+      nameMap[a.id] = String(a.name || '');
+      objMap[a.id] = a;
+    }
+  });
+  return { nameMap: nameMap, objMap: objMap };
+}
+
+function pb_isReserveAllocTx_(t, accObjMap) {
+  if (!t) return false;
+  if (t.reserveAllocation === true) return true;
+  if (t.reserveAllocation === false) return false;
+  if (!t.toAccountId || !accObjMap) return false;
+  const toAcc = accObjMap[t.toAccountId];
+  if (!toAcc || toAcc.type !== 'reserve') return false;
+  if (toAcc.id === 'acc-res-nisa' || toAcc.id === 'acc-res-ideco') return false;
+  return toAcc.deductBankOnDeposit !== true;
+}
+
+function pb_isFixedTx_(t) {
+  return Boolean(t && (t.source === 'recurring' || t.recurringRuleId || t.isFixed || t.source === 'fixed'));
+}
+
+function pb_getRecurringRules_(kStore) {
+  if (!kStore || typeof kStore !== 'object') return [];
+  if (Array.isArray(kStore.recurringRules)) {
+    return kStore.recurringRules.filter(function (r) { return r && r.isActive !== false; });
+  }
+  return Array.isArray(kStore.fixedCosts) ? kStore.fixedCosts : [];
+}
+
+function pb_formatAccountTypeJa_(t) {
+  if (t === 'bank') return '銀行口座';
+  if (t === 'cash') return '現金・財布';
+  if (t === 'emoney') return '電子マネー/QR';
+  if (t === 'credit_card') return 'クレジットカード(未引落額)';
+  if (t === 'investment') return '投資・NISA';
+  if (t === 'reserve') return '積立・目的別';
+  if (t === 'loan') return 'ローン';
+  return String(t || '口座');
+}
+
+function pb_formatYen_(n) {
+  const num = Math.round(Number(n) || 0);
+  const sign = num < 0 ? '-' : '';
+  const absStr = String(Math.abs(num)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return sign + '¥' + absStr;
+}
+
+function pb_getWeekdayJa_(ymd) {
+  const parts = String(ymd || '').split('-');
+  if (parts.length !== 3) return '';
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  if (isNaN(d.getTime())) return '';
+  return ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
+}
+
+function pb_getOrCreateSubfolder_(parentFolder, name) {
+  const it = parentFolder.getFoldersByName(name);
+  while (it.hasNext()) {
+    const f = it.next();
+    if (!f.isTrashed()) return f;
+  }
+  return parentFolder.createFolder(name);
+}
+
+function pb_computeMonthHash_(txList, budgetVal, accounts, rules) {
+  let totalAmt = 0;
+  let latestStamp = '';
+  let sumLen = 0;
+  for (let i = 0; i < txList.length; i++) {
+    const t = txList[i];
+    totalAmt += Number(t.amount) || 0;
+    const st = String(t.updatedAt || t.createdAt || t.date || '') + '|' + String(t.category || '') + '|' + String(t.description || '') + '|' + String(t.source || '') + '|' + String(t.recurringRuleId || '');
+    sumLen += st.length;
+    if (st > latestStamp) latestStamp = st;
+  }
+  let accSig = '';
+  for (let j = 0; j < accounts.length; j++) {
+    accSig += String(accounts[j].name || '') + ':' + (Number(accounts[j].balance) || 0) + ',';
+  }
+  const ruleSig = (rules || []).map(function (r) {
+    return String(r.id || r.name || '') + ':' + (Number(r.amount) || 0) + ':' + (r.dayOfMonth || r.day || 1);
+  }).join(',');
+  return 'v2|' + txList.length + '|' + totalAmt + '|' + sumLen + '|' + latestStamp + '|' + budgetVal + '|' + accSig + '|' + ruleSig;
+}
+
+function pb_getOrCreateMonthlySpreadsheet_(monthlyFolder, title) {
+  const it = monthlyFolder.getFilesByName(title);
+  while (it.hasNext()) {
+    const f = it.next();
+    if (!f.isTrashed() && f.getMimeType() === MimeType.GOOGLE_SHEETS) {
+      return SpreadsheetApp.openById(f.getId());
+    }
+  }
+  const ss = SpreadsheetApp.create(title);
+  const file = DriveApp.getFileById(ss.getId());
+  file.moveTo(monthlyFolder);
+  return ss;
+}
+
+function pb_writeMonthlySpreadsheetContent_(ss, ymKey, txList, accMaps, accounts, fixedCosts, budgetVal, aggregationStartDate) {
+  const startDateStr = String(aggregationStartDate || '').slice(0, 10);
+  const accMap = accMaps.nameMap;
+  const accObjMap = accMaps.objMap;
+  const sorted = txList.slice().sort(function (a, b) {
+    const da = String(a.date || '');
+    const db = String(b.date || '');
+    if (da !== db) return da < db ? -1 : 1;
+    const ca = String(a.createdAt || '');
+    const cb = String(b.createdAt || '');
+    return ca < cb ? -1 : (ca > cb ? 1 : 0);
+  });
+
+  let detailSheet = ss.getSheetByName('日別明細');
+  if (!detailSheet) {
+    detailSheet = ss.getSheets()[0];
+    detailSheet.setName('日別明細');
+  }
+  detailSheet.clearContents();
+
+  const detailRows = [[
+    '日付', '曜日', '区分', '種別', '大項目', '小項目', '金額(円)', '支払元・口座', '移動先口座', 'メモ・内容', '集計対象'
+  ]];
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  let variableExpense = 0;
+  let fixedExpense = 0;
+  const catTotals = {};
+  const accSpendTotals = {};
+
+  for (let i = 0; i < sorted.length; i++) {
+    const t = sorted[i];
+    const amt = Number(t.amount) || 0;
+    const typeLabel = t.type === 'income' ? '収入' : (t.type === 'transfer' ? '振替・引落' : '支出');
+    const isFixed = pb_isFixedTx_(t);
+    const kindLabel = t.type === 'expense' ? (isFixed ? '固定費' : '変動費') : '';
+    const isPreStart = Boolean(startDateStr && String(t.date || '').slice(0, 10) < startDateStr);
+    const isReserveAlloc = pb_isReserveAllocTx_(t, accObjMap);
+    const isExcluded = (t.type === 'transfer' || isReserveAlloc || t.excludeFromBudget === true || isPreStart);
+    const countFlag = t.type === 'transfer'
+      ? '除外(振替/引落)'
+      : (isReserveAlloc
+        ? '除外(積立枠)'
+        : (t.excludeFromBudget === true
+          ? '除外(集計外)'
+          : (isPreStart ? '除外(開始前)' : '集計対象')));
+    const fromName = accMap[t.fromAccountId] || (t.fromAccountId || '');
+    const toName = accMap[t.toAccountId] || (t.toAccountId || '');
+    const catName = String(t.category || (t.type === 'transfer' ? '振替・資金移動' : '未分類'));
+    const subName = String(t.subCategory || '');
+    const memo = String(t.description || t.memo || '');
+
+    detailRows.push([
+      String(t.date || ''),
+      pb_getWeekdayJa_(t.date),
+      typeLabel,
+      kindLabel,
+      catName,
+      subName,
+      amt,
+      fromName,
+      toName,
+      memo,
+      countFlag
+    ]);
+
+    if (!isExcluded) {
+      if (t.type === 'income') {
+        totalIncome += amt;
+      } else {
+        totalExpense += amt;
+        if (isFixed) {
+          fixedExpense += amt;
+        } else {
+          variableExpense += amt;
+        }
+        catTotals[catName] = (catTotals[catName] || 0) + amt;
+        const payKey = fromName || '未指定';
+        accSpendTotals[payKey] = (accSpendTotals[payKey] || 0) + amt;
+      }
+    }
+  }
+
+  detailSheet.getRange(1, 1, detailRows.length, detailRows[0].length).setValues(detailRows);
+  detailSheet.setFrozenRows(1);
+
+  const summarySheet = ss.getSheetByName('月間サマリー') || ss.insertSheet('月間サマリー');
+  summarySheet.clearContents();
+
+  const ymLabel = ymKey.slice(0, 4) + '年' + Number(ymKey.slice(4, 6)) + '月';
+  const summaryRows = [
+    ['項目', '金額・値', '補足'],
+    ['対象月', ymLabel, '自動同期（あしあと ' + APP_VERSION + '）'],
+    ['収入合計', totalIncome, '振替を除く収入'],
+    ['支出合計', totalExpense, 'カード引落・チャージ振替・積立枠移動は二重計上防止のため除外'],
+    ['うち変動費', variableExpense, budgetVal > 0 ? ('予算 ' + budgetVal + '円 / 残 ' + (budgetVal - variableExpense) + '円') : '予算未設定'],
+    ['うち固定費', fixedExpense, ''],
+    ['月間収支（収入-支出）', totalIncome - totalExpense, ''],
+    ['', '', ''],
+    ['【費目別 支出内訳】', '金額(円)', '構成比']
+  ];
+
+  const catKeys = Object.keys(catTotals).sort(function (a, b) { return catTotals[b] - catTotals[a]; });
+  for (let c = 0; c < catKeys.length; c++) {
+    const ck = catKeys[c];
+    const cv = catTotals[ck];
+    const pct = totalExpense > 0 ? Math.round((cv / totalExpense) * 1000) / 10 + '%' : '0%';
+    summaryRows.push([ck, cv, pct]);
+  }
+
+  summaryRows.push(['', '', '']);
+  summaryRows.push(['【支払元別 支出合計】', '金額(円)', '']);
+  const payKeys = Object.keys(accSpendTotals).sort(function (a, b) { return accSpendTotals[b] - accSpendTotals[a]; });
+  for (let p = 0; p < payKeys.length; p++) {
+    summaryRows.push([payKeys[p], accSpendTotals[payKeys[p]], '']);
+  }
+
+  summaryRows.push(['', '', '']);
+  summaryRows.push(['【口座・資産 残高（最新時点）】', '残高(円)', '種別']);
+  for (let a = 0; a < accounts.length; a++) {
+    const acc = accounts[a];
+    if (!acc) continue;
+    summaryRows.push([String(acc.name || ''), Number(acc.balance) || 0, pb_formatAccountTypeJa_(acc.type)]);
+  }
+
+  if (fixedCosts.length > 0) {
+    summaryRows.push(['', '', '']);
+    summaryRows.push(['【登録済みの固定費】', '月額(円)', '計上日・支払元']);
+    for (let fc = 0; fc < fixedCosts.length; fc++) {
+      const fItem = fixedCosts[fc];
+      if (!fItem) continue;
+      const dayVal = fItem.dayOfMonth || fItem.day || 1;
+      const accNm = accMap[fItem.fromAccountId || fItem.accountId] || '';
+      summaryRows.push([
+        String(fItem.name || fItem.title || fItem.category || '固定費'),
+        Number(fItem.amount) || 0,
+        '毎月' + dayVal + '日' + (accNm ? ' / ' + accNm : '')
+      ]);
+    }
+  }
+
+  summarySheet.getRange(1, 1, summaryRows.length, 3).setValues(summaryRows);
+  summarySheet.setFrozenRows(1);
+}
+
+function pb_syncMonthlySpreadsheets_(rootFolder, payload, jstDateStr) {
+  const kStore = payload.kakeiboStore || {};
+  const kSettings = payload.kakeiboSettings || {};
+  const txs = Array.isArray(kStore.transactions) ? kStore.transactions : [];
+  const accounts = Array.isArray(kStore.accounts) ? kStore.accounts : [];
+  const fixedCosts = pb_getRecurringRules_(kStore);
+  const accMaps = pb_buildAccountMaps_(accounts);
+
+  const byMonth = {};
+  const currentYm = String(jstDateStr || '').slice(0, 7).replace('-', '');
+  if (/^\d{6}$/.test(currentYm)) byMonth[currentYm] = [];
+  for (let i = 0; i < txs.length; i++) {
+    const tx = txs[i];
+    if (!tx || !tx.date) continue;
+    const ym = String(tx.date).slice(0, 7).replace('-', '');
+    if (!/^\d{6}$/.test(ym)) continue;
+    if (!byMonth[ym]) byMonth[ym] = [];
+    byMonth[ym].push(tx);
+  }
+
+  const monthKeys = Object.keys(byMonth).sort().reverse();
+  if (monthKeys.length === 0) return [];
+
+  const props = PropertiesService.getScriptProperties();
+  const propKey = PB_PROP_MONTH_HASHES_KEY + '_' + rootFolder.getId();
+  let prevHashes = {};
+  try {
+    const rawH = props.getProperty(propKey);
+    if (rawH) prevHashes = JSON.parse(rawH) || {};
+  } catch (ignore) {}
+
+  const monthlyFolder = pb_getOrCreateSubfolder_(rootFolder, PB_MONTHLY_SHEETS_SUBFOLDER_NAME);
+  const updatedMonths = [];
+  const budgetVal = Number(kSettings.monthlyBudget) || 0;
+
+  for (let m = 0; m < monthKeys.length; m++) {
+    if (updatedMonths.length >= PB_MAX_MONTHLY_SHEETS_PER_RUN) break;
+    const ymKey = monthKeys[m];
+    const list = byMonth[ymKey];
+    const mHash = pb_computeMonthHash_(list, ymKey === currentYm ? budgetVal : 0, ymKey === currentYm ? accounts : [], ymKey === currentYm ? fixedCosts : []);
+    if (prevHashes[ymKey] === mHash) continue;
+
+    const sheetTitle = ymKey + '_あしあと家計簿';
+    const ss = pb_getOrCreateMonthlySpreadsheet_(monthlyFolder, sheetTitle);
+    pb_writeMonthlySpreadsheetContent_(ss, ymKey, list, accMaps, accounts, fixedCosts, budgetVal, kStore.aggregationStartDate || '');
+    prevHashes[ymKey] = mHash;
+    updatedMonths.push(ymKey);
+  }
+
+  if (updatedMonths.length > 0) {
+    try { props.setProperty(propKey, JSON.stringify(prevHashes)); } catch (ignore) {}
+  }
+  return updatedMonths;
+}
+
+function pb_getOrCreateGeminiReportDoc_(rootFolder, ownerName) {
+  const props = PropertiesService.getScriptProperties();
+  const docPropKey = PB_PROP_GEMINI_DOC_ID_KEY + '_' + rootFolder.getId();
+  const docTitle = ownerName ? (PB_GEMINI_REPORT_DOC_NAME + '（' + ownerName + '）') : PB_GEMINI_REPORT_DOC_NAME;
+  const savedId = props.getProperty(docPropKey);
+  if (savedId) {
+    try {
+      const fById = DriveApp.getFileById(savedId);
+      if (fById && !fById.isTrashed()) {
+        if (ownerName && fById.getName() !== docTitle) {
+          try { fById.setName(docTitle); } catch (ignore) {}
+        }
+        return DocumentApp.openById(savedId);
+      }
+    } catch (ignore) {}
+  }
+  const searchNames = [docTitle, PB_GEMINI_REPORT_DOC_NAME];
+  for (let si = 0; si < searchNames.length; si++) {
+    const it = rootFolder.getFilesByName(searchNames[si]);
+    while (it.hasNext()) {
+      const f = it.next();
+      if (!f.isTrashed() && f.getMimeType() === MimeType.GOOGLE_DOCS) {
+        if (ownerName && f.getName() !== docTitle) {
+          try { f.setName(docTitle); } catch (ignore) {}
+        }
+        try { props.setProperty(docPropKey, f.getId()); } catch (ignore) {}
+        return DocumentApp.openById(f.getId());
+      }
+    }
+  }
+  const doc = DocumentApp.create(docTitle);
+  const docFile = DriveApp.getFileById(doc.getId());
+  docFile.moveTo(rootFolder);
+  try { props.setProperty(docPropKey, doc.getId()); } catch (ignore) {}
+  return doc;
+}
+
+function pb_updateGeminiFinanceReportDoc_(rootFolder, payload, jstDateStr) {
+  const kStore = payload.kakeiboStore || {};
+  const kSettings = payload.kakeiboSettings || {};
+  const txs = Array.isArray(kStore.transactions) ? kStore.transactions : [];
+  const accounts = Array.isArray(kStore.accounts) ? kStore.accounts : [];
+  const fixedCosts = pb_getRecurringRules_(kStore);
+  const accMaps = pb_buildAccountMaps_(accounts);
+  const accMap = accMaps.nameMap;
+  const accObjMap = accMaps.objMap;
+
+  const ownerName = payload.owner === 'saya' ? 'さや' : 'ゆうと';
+  const curYm = String(jstDateStr || '').slice(0, 7);
+  const budgetVal = Number(kSettings.monthlyBudget) || 0;
+  const startDateStr = String(kStore.aggregationStartDate || '').slice(0, 10);
+
+  // 家計簿データに変化がなければGoogleドキュメント再生成をスキップして高速化
+  const props = PropertiesService.getScriptProperties();
+  const repPropKey = PB_PROP_REPORT_HASH_KEY + '_' + rootFolder.getId();
+  const repHash = jstDateStr + '|' + pb_computeMonthHash_(txs, budgetVal, accounts, fixedCosts);
+  if (props.getProperty(repPropKey) === repHash) {
+    return false;
+  }
+
+  const monthStats = {};
+  const curMonthCats = {};
+  const curMonthPaySources = {};
+  const recentDaily = [];
+  const cutoffMs = Date.now() - 45 * 86400000;
+
+  for (let i = 0; i < txs.length; i++) {
+    const t = txs[i];
+    if (!t || !t.date) continue;
+    const ym = String(t.date).slice(0, 7);
+    const amt = Number(t.amount) || 0;
+    const isPreStart = Boolean(startDateStr && String(t.date).slice(0, 10) < startDateStr);
+    const isReserveAlloc = pb_isReserveAllocTx_(t, accObjMap);
+    const isExcluded = (t.type === 'transfer' || isReserveAlloc || t.excludeFromBudget === true || isPreStart);
+
+    if (!monthStats[ym]) {
+      monthStats[ym] = { income: 0, expense: 0, variable: 0, fixed: 0, cats: {} };
+    }
+    if (!isExcluded) {
+      if (t.type === 'income') {
+        monthStats[ym].income += amt;
+      } else {
+        monthStats[ym].expense += amt;
+        if (pb_isFixedTx_(t)) {
+          monthStats[ym].fixed += amt;
+        } else {
+          monthStats[ym].variable += amt;
+        }
+        const cName = String(t.category || '未分類');
+        monthStats[ym].cats[cName] = (monthStats[ym].cats[cName] || 0) + amt;
+        if (ym === curYm) {
+          curMonthCats[cName] = (curMonthCats[cName] || 0) + amt;
+          const pName = accMap[t.fromAccountId] || '未指定';
+          curMonthPaySources[pName] = (curMonthPaySources[pName] || 0) + amt;
+        }
+      }
+    }
+
+    const dMs = Date.parse(String(t.date) + 'T00:00:00+09:00') || 0;
+    if (dMs >= cutoffMs) recentDaily.push(t);
+  }
+
+  recentDaily.sort(function (a, b) {
+    return String(a.date) < String(b.date) ? 1 : (String(a.date) > String(b.date) ? -1 : 0);
+  });
+
+  const curStat = monthStats[curYm] || { income: 0, expense: 0, variable: 0, fixed: 0, cats: {} };
+  const lines = [];
+  lines.push('【あしあと 家計相談レポート（' + ownerName + '専用・自動更新）】');
+  lines.push('最終更新: ' + jstDateStr + ' / 全明細数: ' + txs.length + '件');
+  lines.push('※クレジットカードの「カード引落」や電子マネーへの「チャージ（振替）」・積立枠移動は二重計上防止のため支出集計から除外済みです。');
+  lines.push('※過去の各月の全明細は同フォルダ内の「月別家計簿 / YYYYMM_あしあと家計簿」スプレッドシートに保存されています。');
+  lines.push('');
+
+  lines.push('■ 1. 今月（' + curYm + '）のサマリー');
+  lines.push('- 収入合計: ' + pb_formatYen_(curStat.income));
+  lines.push('- 支出合計: ' + pb_formatYen_(curStat.expense) + '（変動費 ' + pb_formatYen_(curStat.variable) + ' / 固定費 ' + pb_formatYen_(curStat.fixed) + '）');
+  if (budgetVal > 0) {
+    const rem = budgetVal - curStat.variable;
+    lines.push('- 変動費予算: ' + pb_formatYen_(budgetVal) + ' → 残り ' + pb_formatYen_(rem) + (rem < 0 ? '（予算オーバー）' : ''));
+  }
+  lines.push('- 今月収支: ' + pb_formatYen_(curStat.income - curStat.expense));
+  lines.push('');
+
+  lines.push('■ 2. 今月（' + curYm + '）の費目別支出');
+  const cKeys = Object.keys(curMonthCats).sort(function (a, b) { return curMonthCats[b] - curMonthCats[a]; });
+  if (cKeys.length === 0) {
+    lines.push('- まだ支出明細がありません');
+  } else {
+    for (let ci = 0; ci < cKeys.length; ci++) {
+      const ck = cKeys[ci];
+      const pct = curStat.expense > 0 ? Math.round((curMonthCats[ck] / curStat.expense) * 100) : 0;
+      lines.push('- ' + ck + ': ' + pb_formatYen_(curMonthCats[ck]) + '（' + pct + '%）');
+    }
+  }
+  lines.push('');
+
+  lines.push('■ 3. 今月の支払元別支出（PayPay・クレカ・現金等）');
+  const pKeys = Object.keys(curMonthPaySources).sort(function (a, b) { return curMonthPaySources[b] - curMonthPaySources[a]; });
+  for (let pi = 0; pi < pKeys.length; pi++) {
+    lines.push('- ' + pKeys[pi] + ': ' + pb_formatYen_(curMonthPaySources[pKeys[pi]]));
+  }
+  lines.push('');
+
+  lines.push('■ 4. 過去6ヶ月の月別推移');
+  const ymSorted = Object.keys(monthStats).sort().reverse().slice(0, 6);
+  for (let yi = 0; yi < ymSorted.length; yi++) {
+    const yk = ymSorted[yi];
+    const st = monthStats[yk];
+    lines.push('- ' + yk + ': 収入 ' + pb_formatYen_(st.income) + ' / 支出 ' + pb_formatYen_(st.expense) + '（変動 ' + pb_formatYen_(st.variable) + '・固定 ' + pb_formatYen_(st.fixed) + '） / 収支 ' + pb_formatYen_(st.income - st.expense));
+  }
+  lines.push('');
+
+  lines.push('■ 5. 現在の口座・資産残高');
+  let liquidTotal = 0;
+  for (let ai = 0; ai < accounts.length; ai++) {
+    const ac = accounts[ai];
+    if (!ac) continue;
+    const bal = Number(ac.balance) || 0;
+    if (ac.type === 'bank' || ac.type === 'cash' || ac.type === 'emoney' || ac.type === 'savings') {
+      liquidTotal += bal;
+    }
+    lines.push('- ' + ac.name + '（' + pb_formatAccountTypeJa_(ac.type) + '）: ' + pb_formatYen_(bal));
+  }
+  lines.push('- 現金・銀行・電子マネー合計: ' + pb_formatYen_(liquidTotal));
+  lines.push('');
+
+  if (fixedCosts.length > 0) {
+    lines.push('■ 6. 毎月の固定費設定');
+    for (let fi = 0; fi < fixedCosts.length; fi++) {
+      const fc = fixedCosts[fi];
+      if (!fc) continue;
+      const dayVal = fc.dayOfMonth || fc.day || 1;
+      const accNm = accMap[fc.fromAccountId || fc.accountId] || '';
+      lines.push('- ' + (fc.name || fc.title || fc.category || '固定費') + ': ' + pb_formatYen_(Number(fc.amount) || 0) + '（毎月' + dayVal + '日' + (accNm ? ' / ' + accNm : '') + '）');
+    }
+    lines.push('');
+  }
+
+  lines.push('■ 7. 直近45日間の日別明細（新しい順）');
+  const limit = Math.min(recentDaily.length, 150);
+  for (let ri = 0; ri < limit; ri++) {
+    const rt = recentDaily[ri];
+    const rType = rt.type === 'income' ? '[収入]' : (rt.type === 'transfer' ? '[振替/集計外]' : (pb_isFixedTx_(rt) ? '[固定費]' : '[支出]'));
+    const rFrom = accMap[rt.fromAccountId] || '';
+    const rDesc = String(rt.description || rt.memo || '').trim();
+    const rCat = String(rt.category || '') + (rt.subCategory ? '/' + rt.subCategory : '');
+    lines.push(
+      rt.date + ' ' + rType + ' ' + rCat + ' ' + pb_formatYen_(Number(rt.amount) || 0) +
+      (rFrom ? '（' + rFrom + '）' : '') +
+      (rDesc ? ' ' + rDesc : '')
+    );
+  }
+
+  const doc = pb_getOrCreateGeminiReportDoc_(rootFolder, ownerName);
+  const body = doc.getBody();
+  body.clear();
+  body.setText(lines.join('\n'));
+  doc.saveAndClose();
+  try { props.setProperty(repPropKey, repHash); } catch (ignore) {}
+  return true;
+}
+
+function pb_saveFullAppJsonToFolder_(fullPayload, fullFolderTarget, jstDateStr, customFilename) {
+  if (!fullPayload || typeof fullPayload !== 'object') return null;
+  const parsed = pb_parseFolderTarget_(fullFolderTarget || PB_DEFAULT_FOLDER_FULL_APP, '');
+  const folder = pb_resolveBackupFolder_(parsed.folderName, parsed.folderId || PB_DEFAULT_FOLDER_FULL_APP);
+  const who = String(fullPayload.owner || 'yuto').toLowerCase() === 'saya' ? 'saya' : 'yuto';
+  const jsonStr = JSON.stringify(fullPayload, null, 2);
+
+  // 最新版（上書き更新）＋ 日付別バックアップ（14日保持）
+  const latestName = 'ashiato_full_latest_' + who + '.json';
+  pb_upsertJsonFile_(folder, latestName, jsonStr);
+
+  const dailyName = customFilename && /^ashiato_backup_[a-z]+_\d{4}-\d{2}-\d{2}\.json$/.test(customFilename)
+    ? customFilename
+    : ('ashiato_backup_' + who + '_' + jstDateStr + '.json');
+  pb_upsertJsonFile_(folder, dailyName, jsonStr);
+  pb_pruneOldDailyFiles_(folder, new RegExp('^ashiato_backup_' + who + '_\\d{4}-\\d{2}-\\d{2}\\.json$'), PB_MAX_DAILY_SNAPSHOTS);
+
+  return {
+    folderName: folder.getName(),
+    folderId: folder.getId(),
+    folderUrl: folder.getUrl(),
+    latestName: latestName,
+    dailyName: dailyName
+  };
+}
+
+function pb_handlePersonalDriveAction_(action, body) {
+  const owner = String((body && (body.owner || (body.payload && body.payload.owner))) || 'yuto').toLowerCase() === 'saya' ? 'saya' : 'yuto';
+  const folderTarget = String((body && (body.folderTarget || body.folderId || body.folderName)) || '').trim();
+  const parsedFolder = pb_parseFolderTarget_(folderTarget, owner);
+
+  if (action === 'personalDrivePing' || action === 'personalDriveListBackups') {
+    const folderInfo = pb_resolveBackupFolder_(parsedFolder.folderName, parsedFolder.folderId);
+    const list = pb_listBackupFilesInFolder_(folderInfo);
+    return {
+      ok: true,
+      status: 'ok',
+      action: action,
+      version: APP_VERSION,
+      folderName: folderInfo.getName(),
+      folderId: folderInfo.getId(),
+      folderUrl: folderInfo.getUrl(),
+      files: list
+    };
+  }
+
+  if (action === 'personalDriveLoadBackup') {
+    const loadFolder = pb_resolveBackupFolder_(parsedFolder.folderName, parsedFolder.folderId);
+    const allowedFiles = pb_listBackupFilesInFolder_(loadFolder);
+    const targetFileId = String((body && body.fileId) || '').trim();
+    let targetFile = null;
+    if (targetFileId) {
+      // セキュリティガード：必ず対象バックアップフォルダ配下のファイルのみ許可
+      const isAllowed = allowedFiles.some(function (it) { return it.fileId === targetFileId; });
+      if (!isAllowed) {
+        return { ok: false, status: 'error', error: '指定されたファイルはバックアップフォルダ内に見つかりません。' };
+      }
+      targetFile = DriveApp.getFileById(targetFileId);
+      if (targetFile && targetFile.isTrashed()) targetFile = null;
+    } else {
+      targetFile = pb_findFileByExactName_(loadFolder, PB_LATEST_BACKUP_FILENAME);
+      if (!targetFile && allowedFiles.length > 0) {
+        targetFile = DriveApp.getFileById(allowedFiles[0].fileId);
+      }
+    }
+    if (!targetFile) {
+      return {
+        ok: true,
+        status: 'ok',
+        found: false,
+        folderName: loadFolder.getName(),
+        folderUrl: loadFolder.getUrl(),
+        payload: null
+      };
+    }
+    const parsedPayload = JSON.parse(targetFile.getBlob().getDataAsString('UTF-8'));
+    return {
+      ok: true,
+      status: 'ok',
+      found: true,
+      fileId: targetFile.getId(),
+      fileName: targetFile.getName(),
+      updatedAt: targetFile.getLastUpdated().toISOString(),
+      folderName: loadFolder.getName(),
+      folderUrl: loadFolder.getUrl(),
+      payload: parsedPayload
+    };
+  }
+
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(15000);
+  if (!locked) {
+    return { ok: false, status: 'error', error: '別のバックアップ処理が実行中です。数秒後にお試しください。' };
+  }
+  try {
+    const now = new Date();
+    const savedAtIso = now.toISOString();
+    const jstDateStr = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM-dd');
+
+    if (action === 'saveFullAppBackupJson') {
+      const fullPayload = body && body.payload;
+      if (!fullPayload || typeof fullPayload !== 'object') {
+        return { ok: false, status: 'error', error: '全体バックアップJSONが空です。' };
+      }
+      const savedFull = pb_saveFullAppJsonToFolder_(
+        fullPayload,
+        (body && body.fullAppFolderTarget) || PB_DEFAULT_FOLDER_FULL_APP,
+        jstDateStr,
+        String((body && body.filename) || '')
+      );
+      return {
+        ok: true,
+        status: 'ok',
+        version: APP_VERSION,
+        savedAt: savedAtIso,
+        fullBackup: savedFull
+      };
+    }
+
+    // personalDriveSaveBackup
+    const payload = body && body.payload;
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, status: 'error', error: 'バックアップデータが空です。' };
+    }
+    const saveFolder = pb_resolveBackupFolder_(parsedFolder.folderName, parsedFolder.folderId);
+    const incomingTxCount = pb_countTransactions_(payload);
+    const incomingAccCount = pb_countAccounts_(payload);
+    const forceOverwrite = Boolean(body && body.forceOverwrite);
+
+    // 安全ガード：既存バックアップに明細があるのに0件データで上書きする事故を防止
+    const existingLatest = pb_findFileByExactName_(saveFolder, PB_LATEST_BACKUP_FILENAME);
+    if (existingLatest && incomingTxCount === 0 && !forceOverwrite) {
+      try {
+        const prevObj = JSON.parse(existingLatest.getBlob().getDataAsString('UTF-8'));
+        const prevTxCount = pb_countTransactions_(prevObj);
+        if (prevTxCount > 0) {
+          return {
+            ok: true,
+            status: 'ok',
+            skippedEmptyOverwrite: true,
+            existingTxCount: prevTxCount,
+            folderName: saveFolder.getName(),
+            folderUrl: saveFolder.getUrl(),
+            message: '既存のバックアップ（明細' + prevTxCount + '件）を保護するため、0件データでの上書きをスキップしました。'
+          };
+        }
+      } catch (ignore) {}
+    }
+
+    payload.savedAt = savedAtIso;
+    payload.backupSummary = {
+      owner: owner,
+      txCount: incomingTxCount,
+      accountCount: incomingAccCount,
+      savedAt: savedAtIso
+    };
+
+    const jsonStr = JSON.stringify(payload);
+    pb_upsertJsonFile_(saveFolder, PB_LATEST_BACKUP_FILENAME, jsonStr);
+    pb_upsertJsonFile_(saveFolder, PB_DAILY_PREFIX + jstDateStr + '.json', jsonStr);
+    pb_pruneOldDailyFiles_(saveFolder, /^ashiato_personal_\d{4}-\d{2}-\d{2}\.json$/, PB_MAX_DAILY_SNAPSHOTS);
+
+    let updatedMonths = [];
+    let reportUpdated = false;
+    let exportWarning = '';
+    if (payload.kakeiboStore && typeof payload.kakeiboStore === 'object') {
+      try {
+        updatedMonths = pb_syncMonthlySpreadsheets_(saveFolder, payload, jstDateStr);
+      } catch (sheetErr) {
+        exportWarning = '月別スプシ更新スキップ: ' + String(sheetErr && sheetErr.message ? sheetErr.message : sheetErr);
+      }
+      try {
+        reportUpdated = pb_updateGeminiFinanceReportDoc_(saveFolder, payload, jstDateStr);
+      } catch (docErr) {
+        const dMsg = 'Geminiレポート更新スキップ: ' + String(docErr && docErr.message ? docErr.message : docErr);
+        exportWarning = exportWarning ? (exportWarning + ' / ' + dMsg) : dMsg;
+      }
+    }
+
+    // 同時に「03_アプリ全体のデータ保存」へ全体JSONも保存
+    let fullBackupInfo = null;
+    if (body && body.fullAppPayload && typeof body.fullAppPayload === 'object') {
+      try {
+        fullBackupInfo = pb_saveFullAppJsonToFolder_(
+          body.fullAppPayload,
+          body.fullAppFolderTarget || PB_DEFAULT_FOLDER_FULL_APP,
+          jstDateStr,
+          ''
+        );
+      } catch (fullErr) {
+        const fMsg = '全体JSON保存スキップ: ' + String(fullErr && fullErr.message ? fullErr.message : fullErr);
+        exportWarning = exportWarning ? (exportWarning + ' / ' + fMsg) : fMsg;
+      }
+    }
+
+    const afterList = pb_listBackupFilesInFolder_(saveFolder);
+    return {
+      ok: true,
+      status: 'ok',
+      version: APP_VERSION,
+      savedAt: savedAtIso,
+      snapshotDate: jstDateStr,
+      txCount: incomingTxCount,
+      accountCount: incomingAccCount,
+      updatedMonths: updatedMonths,
+      reportUpdated: reportUpdated,
+      exportWarning: exportWarning || null,
+      fullBackup: fullBackupInfo,
+      folderName: saveFolder.getName(),
+      folderId: saveFolder.getId(),
+      folderUrl: saveFolder.getUrl(),
+      snapshotCount: afterList.length
+    };
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
+  }
 }
