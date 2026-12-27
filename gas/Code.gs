@@ -387,6 +387,7 @@ function normalizeMasterCategory_(rawCat, itemName) {
     const inf = inferCategoryFromIngredientName_(itemName);
     return inf === '乾物' ? '乾物' : '主食';
   }
+  if (c === '調味料・その他') return '調味料';
   if (valid.indexOf(c) !== -1) {
     // 明らかに誤分類されやすいケース（例：牛乳・野菜・卵・魚・加工品・調味料が「肉」になってしまった等）を食材名で救済
     if (c === '肉' && itemName) {
@@ -397,6 +398,8 @@ function normalizeMasterCategory_(rawCat, itemName) {
     }
     return c;
   }
+  // ユーザーが新しく追加したカスタムカテゴリ（例：飲み物・お菓子・果物・冷凍食品等）はそのまま保持する
+  if (c) return c;
   return inferCategoryFromIngredientName_(itemName);
 }
 
@@ -3804,7 +3807,7 @@ function commitReceiptBatch_(batchId, editedData, rawOwner) {
             if (!nm) return;
             fridgeEntries.push({
               name: nm,
-              category: VALID_MASTER_CATEGORIES.indexOf(fi.category) !== -1 ? fi.category : '野菜',
+              category: String(fi.category || '').trim() || '野菜',
               aliases: String(fi.receiptText || '').trim(),
               inStock: true
             });
@@ -4230,7 +4233,7 @@ function commitFridgeReview_(batchId, fridgeItems, matchedTasks) {
         .map(function (fi) {
           return {
             name: String(fi.name).trim(),
-            category: VALID_MASTER_CATEGORIES.indexOf(fi.category) !== -1 ? fi.category : '野菜',
+            category: String(fi.category || '').trim() || '野菜',
             aliases: String(fi.receiptText || '').trim(),
             inStock: true
           };

@@ -692,7 +692,7 @@ function commitReceiptBatch_(batchId, editedData, rawOwner) {
             if (!nm) return;
             fridgeEntries.push({
               name: nm,
-              category: VALID_MASTER_CATEGORIES.indexOf(fi.category) !== -1 ? fi.category : '野菜',
+              category: String(fi.category || '').trim() || '野菜',
               aliases: String(fi.receiptText || '').trim(),
               inStock: true
             });
