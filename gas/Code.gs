@@ -1505,16 +1505,32 @@ function getOrCreateTaskList_() {
   return created;
 }
 
+let _reqTargetTaskListsCache = null;
+
 /**
- * ペアカレと完全同期するため、@default と 買い物リスト の両方を走査対象にする
+ * ペアカレと完全同期するため、@default と 買い物リスト の両方を走査対象にする（CacheService 5分キャッシュ付き）
  */
 function getTargetTaskLists_() {
+  if (_reqTargetTaskListsCache) return _reqTargetTaskListsCache;
+  const cache = CacheService.getScriptCache();
+  const cacheKey = 'ashiato_target_task_lists_v1';
+  try {
+    const cachedRaw = cache.get(cacheKey);
+    if (cachedRaw) {
+      const parsed = JSON.parse(cachedRaw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        _reqTargetTaskListsCache = parsed;
+        return parsed;
+      }
+    }
+  } catch (ignore) {}
+
   const result = [];
   const seen = {};
   const addList = function (l) {
     if (l && l.id && !seen[l.id]) {
       seen[l.id] = true;
-      result.push(l);
+      result.push({ id: l.id, title: String(l.title || '') });
     }
   };
 
@@ -1535,6 +1551,10 @@ function getTargetTaskLists_() {
       }
     }
   } catch (err) {}
+  _reqTargetTaskListsCache = result;
+  try {
+    if (result.length > 0) cache.put(cacheKey, JSON.stringify(result), 300);
+  } catch (ignore) {}
   return result;
 }
 
@@ -2035,10 +2055,23 @@ function reopenTask_(taskId, listId) {
  *    ・日用品/総菜/菓子/飲料は自動除外
  *    ・食材/調味料は自動マスタ作成（または既存マスタへ表記ゆれ学習）＋在庫「あり」登録
  */
-function syncCompletedTasksToInventory_() {
+function syncCompletedTasksToInventory_(force) {
   const props = PropertiesService.getScriptProperties();
   const cfg = getConfig_();
   const lastSyncMs = cfg.lastTaskSyncAt ? Date.parse(cfg.lastTaskSyncAt) : 0;
+
+  // 45秒クールダウン：夫婦の同時起動やタブ連続更新によるTasks全走査・Gemini二重消費を防止
+  if (!force && lastSyncMs && (Date.now() - lastSyncMs) < 45 * 1000) {
+    return {
+      syncedAt: cfg.lastTaskSyncAt,
+      previousSyncAt: cfg.lastTaskSyncAt,
+      taskListTitle: cfg.taskListTitle || '買い物リスト',
+      updatedCount: 0,
+      autoCreated: [],
+      updated: [],
+      _taskData: null
+    };
+  }
 
   const masters = getMasterItems_();
   const invMap = getInventoryMap_();
@@ -2197,9 +2230,10 @@ function completeMatchingTasks_(ingredientIds, names) {
  * ※既存フォルダ・ファイルへの書き込み・変更は一切行いません。
  */
 
-const RECIPE_CACHE_KEY = 'fridge_sync_recipes_v3';
-const RECIPE_CACHE_TTL_SEC = 1800; // 30分キャッシュ（分割保存で100KB超えにも対応）
-const RECIPE_CACHE_CHUNK_SIZE = 90000;
+const RECIPE_CACHE_KEY = 'fridge_sync_recipes_v4';
+const RECIPE_CACHE_TTL_SEC = 1800; // 30分キャッシュ（UTF-8日本語でも100KB上限を超えない26,000文字分割）
+const RECIPE_CACHE_CHUNK_SIZE = 26000;
+const RECIPE_CACHE_MAX_CHUNKS = 30;
 
 function readChunkedRecipeCache_(cache) {
   try {
@@ -2207,7 +2241,7 @@ function readChunkedRecipeCache_(cache) {
     if (metaRaw) {
       const meta = JSON.parse(metaRaw);
       const count = Number(meta && meta.chunks) || 0;
-      if (count > 0 && count <= 10) {
+      if (count > 0 && count <= RECIPE_CACHE_MAX_CHUNKS) {
         const keys = [];
         for (let i = 0; i < count; i++) keys.push(RECIPE_CACHE_KEY + '_' + i);
         const partsMap = cache.getAll(keys);
@@ -2237,7 +2271,7 @@ function writeChunkedRecipeCache_(cache, payload) {
     for (let offset = 0; offset < serialized.length; offset += RECIPE_CACHE_CHUNK_SIZE) {
       chunks.push(serialized.slice(offset, offset + RECIPE_CACHE_CHUNK_SIZE));
     }
-    if (chunks.length === 0 || chunks.length > 10) return;
+    if (chunks.length === 0 || chunks.length > RECIPE_CACHE_MAX_CHUNKS) return;
     const putMap = {};
     putMap[RECIPE_CACHE_KEY + '_meta'] = JSON.stringify({ chunks: chunks.length });
     for (let i = 0; i < chunks.length; i++) {
@@ -2252,7 +2286,7 @@ function writeChunkedRecipeCache_(cache, payload) {
 function clearChunkedRecipeCache_(cache) {
   try {
     const keys = [RECIPE_CACHE_KEY, RECIPE_CACHE_KEY + '_meta'];
-    for (let i = 0; i < 10; i++) keys.push(RECIPE_CACHE_KEY + '_' + i);
+    for (let i = 0; i < RECIPE_CACHE_MAX_CHUNKS; i++) keys.push(RECIPE_CACHE_KEY + '_' + i);
     cache.removeAll(keys);
   } catch (ignore) {}
 }
@@ -3375,7 +3409,12 @@ function inferReceiptFromAccountId_(storeName, paymentHint) {
 }
 
 function buildDuplicateKey_(dateStr, storeName, totalAmount) {
-  const d = String(dateStr || '').trim().slice(0, 10);
+  let d = '';
+  if (dateStr instanceof Date && !isNaN(dateStr.getTime())) {
+    d = Utilities.formatDate(dateStr, 'Asia/Tokyo', 'yyyy-MM-dd');
+  } else {
+    d = String(dateStr || '').trim().replace(/\//g, '-').slice(0, 10);
+  }
   const s = String(storeName || '').toLowerCase().replace(/[\s\u3000・\-ー_]/g, '');
   const t = Math.round(Number(totalAmount || 0));
   if (!d || !s || t <= 0) return '';
@@ -3668,10 +3707,11 @@ function analyzeReceiptsBatch_(rawImages, rawOwner) {
       receipts: [rcpt],
       matchedTasks: perTaskList
     };
+    // 解析時に0件でも確認画面から手動追加される可能性があるため、初期ステータスはすべて pending にする
     const singleStepState = {
-      kakeibo: { status: kCount > 0 ? 'pending' : 'done', count: 0, error: '' },
-      fridge: { status: fCount > 0 ? 'pending' : 'done', count: 0, error: '' },
-      tasks: { status: perTaskList.length > 0 ? 'pending' : 'done', count: 0, error: '' }
+      kakeibo: { status: 'pending', count: 0, error: '' },
+      fridge: { status: 'pending', count: 0, error: '' },
+      tasks: { status: 'pending', count: 0, error: '' }
     };
     createdBatches.push({
       batchId: singleBatchId,
@@ -3970,27 +4010,26 @@ function commitReceiptBatch_(batchId, editedData, rawOwner) {
     }
 
     // --- Step 2: 冷蔵庫在庫データへ食品・調味料を追加 ---
-    if (stepState.fridge.status !== 'done') {
-      try {
-        const fridgeEntries = [];
-        receipts.forEach(function (rcpt) {
-          (Array.isArray(rcpt.fridgeItems) ? rcpt.fridgeItems : []).forEach(function (fi) {
-            if (!fi || fi.enabled === false) return;
-            const nm = String(fi.name || '').trim();
-            if (!nm) return;
-            fridgeEntries.push({
-              name: nm,
-              category: String(fi.category || '').trim() || '野菜',
-              aliases: String(fi.receiptText || '').trim(),
-              inStock: true
-            });
-          });
+    const submittedFridgeEntries = [];
+    receipts.forEach(function (rcpt) {
+      (Array.isArray(rcpt.fridgeItems) ? rcpt.fridgeItems : []).forEach(function (fi) {
+        if (!fi || fi.enabled === false) return;
+        const nm = String(fi.name || '').trim();
+        if (!nm) return;
+        submittedFridgeEntries.push({
+          name: nm,
+          category: String(fi.category || '').trim() || '野菜',
+          aliases: String(fi.receiptText || '').trim(),
+          inStock: true
         });
-
+      });
+    });
+    if (stepState.fridge.status !== 'done' || (Number(stepState.fridge.count || 0) === 0 && submittedFridgeEntries.length > 0)) {
+      try {
         let updatedFridgeCount = 0;
-        if (fridgeEntries.length > 0) {
-          const bulkRes = bulkAddMasterItems_(fridgeEntries);
-          updatedFridgeCount = (bulkRes && Array.isArray(bulkRes.items)) ? bulkRes.items.length : fridgeEntries.length;
+        if (submittedFridgeEntries.length > 0) {
+          const bulkRes = bulkAddMasterItems_(submittedFridgeEntries);
+          updatedFridgeCount = (bulkRes && Array.isArray(bulkRes.items)) ? bulkRes.items.length : submittedFridgeEntries.length;
         }
         stepState.fridge = { status: 'done', count: updatedFridgeCount, error: '' };
       } catch (errF) {
@@ -3999,15 +4038,15 @@ function commitReceiptBatch_(batchId, editedData, rawOwner) {
     }
 
     // --- Step 3: チェックが入ったGoogle ToDoタスクを一括完了 ---
-    if (stepState.tasks.status !== 'done') {
+    const submittedTasksToComplete = matchedTasks
+      .filter(function (mt) { return mt && mt.checked !== false && mt.taskId; })
+      .map(function (mt) { return { taskId: mt.taskId, title: mt.title || '' }; });
+    if (stepState.tasks.status !== 'done' || (Number(stepState.tasks.count || 0) === 0 && submittedTasksToComplete.length > 0)) {
       try {
-        const toComplete = matchedTasks
-          .filter(function (mt) { return mt && mt.checked !== false && mt.taskId; })
-          .map(function (mt) { return { taskId: mt.taskId, title: mt.title || '' }; });
         let completedCount = 0;
-        if (toComplete.length > 0) {
-          const compRes = bulkCompleteTasksAndSyncStock_(toComplete);
-          completedCount = (compRes && typeof compRes.completedCount === 'number') ? compRes.completedCount : toComplete.length;
+        if (submittedTasksToComplete.length > 0) {
+          const compRes = bulkCompleteTasksAndSyncStock_(submittedTasksToComplete);
+          completedCount = (compRes && typeof compRes.completedCount === 'number') ? compRes.completedCount : submittedTasksToComplete.length;
         }
         stepState.tasks = { status: 'done', count: completedCount, error: '' };
       } catch (errT) {
@@ -4400,32 +4439,32 @@ function commitFridgeReview_(batchId, fridgeItems, matchedTasks) {
     try { stepObj = JSON.parse(String(vals[rowIdx][5] || '{}')); } catch (ignore) {}
 
     let fridgeCount = 0;
-    if (!isStepClosed_(stepObj.fridge)) {
-      const entries = (Array.isArray(fridgeItems) ? fridgeItems : [])
-        .filter(function (fi) { return fi && fi.enabled !== false && String(fi.name || '').trim(); })
-        .map(function (fi) {
-          return {
-            name: String(fi.name).trim(),
-            category: String(fi.category || '').trim() || '野菜',
-            aliases: String(fi.receiptText || '').trim(),
-            inStock: true
-          };
-        });
-      if (entries.length > 0) {
-        const res = bulkAddMasterItems_(entries);
-        fridgeCount = (res && Array.isArray(res.items)) ? res.items.length : entries.length;
+    const revEntries = (Array.isArray(fridgeItems) ? fridgeItems : [])
+      .filter(function (fi) { return fi && fi.enabled !== false && String(fi.name || '').trim(); })
+      .map(function (fi) {
+        return {
+          name: String(fi.name).trim(),
+          category: String(fi.category || '').trim() || '野菜',
+          aliases: String(fi.receiptText || '').trim(),
+          inStock: true
+        };
+      });
+    if (!isStepClosed_(stepObj.fridge) || (Number(stepObj.fridge && stepObj.fridge.count || 0) === 0 && revEntries.length > 0)) {
+      if (revEntries.length > 0) {
+        const res = bulkAddMasterItems_(revEntries);
+        fridgeCount = (res && Array.isArray(res.items)) ? res.items.length : revEntries.length;
       }
       stepObj.fridge = { status: 'done', count: fridgeCount, error: '' };
     }
 
     let taskCount = 0;
-    if (!isStepClosed_(stepObj.tasks)) {
-      const toComp = (Array.isArray(matchedTasks) ? matchedTasks : [])
-        .filter(function (mt) { return mt && mt.checked !== false && mt.taskId; })
-        .map(function (mt) { return { taskId: mt.taskId, title: mt.title || '' }; });
-      if (toComp.length > 0) {
-        const cRes = bulkCompleteTasksAndSyncStock_(toComp);
-        taskCount = (cRes && typeof cRes.completedCount === 'number') ? cRes.completedCount : toComp.length;
+    const revToComp = (Array.isArray(matchedTasks) ? matchedTasks : [])
+      .filter(function (mt) { return mt && mt.checked !== false && mt.taskId; })
+      .map(function (mt) { return { taskId: mt.taskId, title: mt.title || '' }; });
+    if (!isStepClosed_(stepObj.tasks) || (Number(stepObj.tasks && stepObj.tasks.count || 0) === 0 && revToComp.length > 0)) {
+      if (revToComp.length > 0) {
+        const cRes = bulkCompleteTasksAndSyncStock_(revToComp);
+        taskCount = (cRes && typeof cRes.completedCount === 'number') ? cRes.completedCount : revToComp.length;
       }
       stepObj.tasks = { status: 'done', count: taskCount, error: '' };
     }
@@ -5245,6 +5284,7 @@ function handlePostAction_(body) {
     action === 'listFullAppBackups' ||
     action === 'loadFullAppBackupJson' ||
     action === 'setupMidnightBackupTrigger' ||
+    action === 'scheduleOneShotBackupTest' ||
     action === 'preUpdateBackup'
   ) {
     return pb_handlePersonalDriveAction_(action, body);
@@ -6154,34 +6194,27 @@ function pb_buildAndSaveCombinedFullAppJson_(incomingFull, fullFolderTarget, jst
 }
 
 /**
- * 毎日 0:00 (JST) 自動実行トリガー登録用
+ * 毎日 0:00 (JST) 自動実行トリガー登録用（古い単発テストや重複トリガーをすべて削除して毎日0時トリガーを1つだけ確実に作成）
  */
 function setupMidnightDailyBackupTrigger() {
   const existing = ScriptApp.getProjectTriggers();
-  let kept = false;
   for (let i = 0; i < existing.length; i++) {
     const tr = existing[i];
     if (tr.getHandlerFunction() === 'runMidnightDailyBackupJob') {
-      if (!kept) {
-        kept = true;
-      } else {
-        try { ScriptApp.deleteTrigger(tr); } catch (ignore) {}
-      }
+      try { ScriptApp.deleteTrigger(tr); } catch (ignore) {}
     }
   }
-  if (!kept) {
-    ScriptApp.newTrigger('runMidnightDailyBackupJob')
-      .timeBased()
-      .everyDays(1)
-      .atHour(0)
-      .nearMinute(5)
-      .inTimezone('Asia/Tokyo')
-      .create();
-  }
+  ScriptApp.newTrigger('runMidnightDailyBackupJob')
+    .timeBased()
+    .everyDays(1)
+    .atHour(0)
+    .nearMinute(5)
+    .inTimezone('Asia/Tokyo')
+    .create();
   const active = ScriptApp.getProjectTriggers()
     .filter(function (t) { return t.getHandlerFunction() === 'runMidnightDailyBackupJob'; })
     .map(function (t) { return { id: t.getUniqueId(), handler: t.getHandlerFunction() }; });
-  return { ok: true, status: 'ok', triggerCount: active.length, triggers: active };
+  return { ok: true, status: 'ok', schedule: 'daily 00:05 Asia/Tokyo', triggerCount: active.length, triggers: active };
 }
 
 /**
@@ -6246,6 +6279,22 @@ function runMidnightDailyBackupJob() {
 function pb_handlePersonalDriveAction_(action, body) {
   if (action === 'setupMidnightBackupTrigger') {
     return setupMidnightDailyBackupTrigger();
+  }
+
+  if (action === 'scheduleOneShotBackupTest') {
+    const iso = String((body && body.isoTime) || '').trim();
+    const dt = iso ? new Date(iso) : new Date(Date.now() + 2 * 60 * 1000);
+    if (isNaN(dt.getTime())) {
+      return { ok: false, status: 'error', error: '無効な日時です: ' + iso };
+    }
+    const tr = ScriptApp.newTrigger('runMidnightDailyBackupJob').timeBased().at(dt).create();
+    return {
+      ok: true,
+      status: 'ok',
+      triggerId: tr.getUniqueId(),
+      scheduledAtJst: Utilities.formatDate(dt, 'Asia/Tokyo', 'yyyy-MM-dd HH:mm:ss'),
+      totalTriggers: ScriptApp.getProjectTriggers().length
+    };
   }
 
   if (action === 'preUpdateBackup') {
