@@ -5235,13 +5235,16 @@ function handlePostAction_(body) {
     };
   }
 
-  // 14. 個人Googleドライブ自動バックアップ（01_ゆうと用 / 02_さや用）＆ アプリ全体JSON保存（03_アプリ全体のデータ保存）
+  // 14. 個人Googleドライブ自動バックアップ（01_ゆうと用 / 02_さや用）＆ アプリ全体JSON保存（03_アプリ全体のデータ保存）＆ 毎日0時トリガー
   if (
     action === 'personalDrivePing' ||
     action === 'personalDriveListBackups' ||
     action === 'personalDriveLoadBackup' ||
     action === 'personalDriveSaveBackup' ||
-    action === 'saveFullAppBackupJson'
+    action === 'saveFullAppBackupJson' ||
+    action === 'listFullAppBackups' ||
+    action === 'loadFullAppBackupJson' ||
+    action === 'setupMidnightBackupTrigger'
   ) {
     return pb_handlePersonalDriveAction_(action, body);
   }
@@ -5992,33 +5995,249 @@ function pb_updateGeminiFinanceReportDoc_(rootFolder, payload, jstDateStr) {
   return true;
 }
 
-function pb_saveFullAppJsonToFolder_(fullPayload, fullFolderTarget, jstDateStr, customFilename) {
-  if (!fullPayload || typeof fullPayload !== 'object') return null;
+const PB_FULL_LATEST_FILENAME = 'ashiato_full_latest.json';
+
+function pb_readJsonFileSafe_(folder, filename) {
+  try {
+    const f = pb_findFileByExactName_(folder, filename);
+    if (!f) return null;
+    const parsed = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch (ignore) {
+    return null;
+  }
+}
+
+function pb_listFullAppBackupFiles_(folder) {
+  const out = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    const name = f.getName();
+    const isLatest = name === PB_FULL_LATEST_FILENAME || /^ashiato_full_latest_(?:yuto|saya)\.json$/.test(name);
+    const dateMatch = name.match(/^ashiato_backup_(?:all|yuto|saya)_(\d{4}-\d{2}-\d{2})\.json$/);
+    if (!isLatest && !dateMatch) continue;
+    out.push({
+      fileId: f.getId(),
+      name: name,
+      isLatest: name === PB_FULL_LATEST_FILENAME,
+      snapshotDate: dateMatch ? dateMatch[1] : null,
+      updatedAt: f.getLastUpdated().toISOString(),
+      sizeBytes: f.getSize()
+    });
+  }
+  out.sort(function (a, b) {
+    if (a.isLatest && !b.isLatest) return -1;
+    if (!a.isLatest && b.isLatest) return 1;
+    return a.updatedAt < b.updatedAt ? 1 : (a.updatedAt > b.updatedAt ? -1 : 0);
+  });
+  return out;
+}
+
+/**
+ * ゆうと（01_ゆうと用）・さや（02_さや用）・アプリ全体（03_アプリ全体のデータ保存）を統合した
+ * 2人分完全版JSON（ashiato_full_backup_v2）を組み立てて保存する
+ */
+function pb_buildAndSaveCombinedFullAppJson_(incomingFull, fullFolderTarget, jstDateStr, savedAtIso) {
   const parsed = pb_parseFolderTarget_(fullFolderTarget || PB_DEFAULT_FOLDER_FULL_APP, '');
-  const folder = pb_resolveBackupFolder_(parsed.folderName, parsed.folderId || PB_DEFAULT_FOLDER_FULL_APP);
-  const who = String(fullPayload.owner || 'yuto').toLowerCase() === 'saya' ? 'saya' : 'yuto';
-  const jsonStr = JSON.stringify(fullPayload, null, 2);
+  const fullFolder = pb_resolveBackupFolder_(parsed.folderName, parsed.folderId || PB_DEFAULT_FOLDER_FULL_APP);
+  const yutoFolder = pb_resolveBackupFolder_('01_ゆうと用', PB_DEFAULT_FOLDER_YUTO);
+  const sayaFolder = pb_resolveBackupFolder_('02_さや用', PB_DEFAULT_FOLDER_SAYA);
 
-  // 最新版（上書き更新）＋ 日付別バックアップ（14日保持）
-  const latestName = 'ashiato_full_latest_' + who + '.json';
-  pb_upsertJsonFile_(folder, latestName, jsonStr);
+  const prevFull =
+    pb_readJsonFileSafe_(fullFolder, PB_FULL_LATEST_FILENAME) ||
+    pb_readJsonFileSafe_(fullFolder, 'ashiato_full_latest_yuto.json') ||
+    pb_readJsonFileSafe_(fullFolder, 'ashiato_full_latest_saya.json') ||
+    {};
 
-  const dailyName = customFilename && /^ashiato_backup_[a-z]+_\d{4}-\d{2}-\d{2}\.json$/.test(customFilename)
-    ? customFilename
-    : ('ashiato_backup_' + who + '_' + jstDateStr + '.json');
-  pb_upsertJsonFile_(folder, dailyName, jsonStr);
-  pb_pruneOldDailyFiles_(folder, new RegExp('^ashiato_backup_' + who + '_\\d{4}-\\d{2}-\\d{2}\\.json$'), PB_MAX_DAILY_SNAPSHOTS);
+  const yutoPersonal = pb_readJsonFileSafe_(yutoFolder, PB_LATEST_BACKUP_FILENAME);
+  const sayaPersonal = pb_readJsonFileSafe_(sayaFolder, PB_LATEST_BACKUP_FILENAME);
+
+  const inc = (incomingFull && typeof incomingFull === 'object') ? incomingFull : {};
+  const incOwner = String(inc.owner || '').toLowerCase();
+
+  // ゆうと分・さや分それぞれの最新家計簿と設定を決定（受信した最新データを最優先しつつ相手側も必ず統合）
+  let kakeiboYuto = (yutoPersonal && yutoPersonal.kakeiboStore) || prevFull.kakeiboYuto || (prevFull.owner === 'yuto' ? prevFull.kakeiboStore : null) || null;
+  let kakeiboSettingsYuto = (yutoPersonal && yutoPersonal.kakeiboSettings) || prevFull.kakeiboSettingsYuto || (prevFull.owner === 'yuto' ? prevFull.kakeiboSettings : {}) || {};
+  let personalSettingsYuto = (yutoPersonal && yutoPersonal.personalSettings) || prevFull.personalSettingsYuto || null;
+
+  let kakeiboSaya = (sayaPersonal && sayaPersonal.kakeiboStore) || prevFull.kakeiboSaya || (prevFull.owner === 'saya' ? prevFull.kakeiboStore : null) || null;
+  let kakeiboSettingsSaya = (sayaPersonal && sayaPersonal.kakeiboSettings) || prevFull.kakeiboSettingsSaya || (prevFull.owner === 'saya' ? prevFull.kakeiboSettings : {}) || {};
+  let personalSettingsSaya = (sayaPersonal && sayaPersonal.personalSettings) || prevFull.personalSettingsSaya || null;
+
+  if (inc.kakeiboYuto && Array.isArray(inc.kakeiboYuto.accounts)) kakeiboYuto = inc.kakeiboYuto;
+  if (inc.kakeiboSettingsYuto && typeof inc.kakeiboSettingsYuto === 'object') kakeiboSettingsYuto = inc.kakeiboSettingsYuto;
+  if (inc.kakeiboSaya && Array.isArray(inc.kakeiboSaya.accounts)) kakeiboSaya = inc.kakeiboSaya;
+  if (inc.kakeiboSettingsSaya && typeof inc.kakeiboSettingsSaya === 'object') kakeiboSettingsSaya = inc.kakeiboSettingsSaya;
+
+  if (incOwner === 'yuto' && inc.kakeiboStore && Array.isArray(inc.kakeiboStore.accounts)) {
+    kakeiboYuto = inc.kakeiboStore;
+    if (inc.kakeiboSettings) kakeiboSettingsYuto = inc.kakeiboSettings;
+  } else if (incOwner === 'saya' && inc.kakeiboStore && Array.isArray(inc.kakeiboStore.accounts)) {
+    kakeiboSaya = inc.kakeiboStore;
+    if (inc.kakeiboSettings) kakeiboSettingsSaya = inc.kakeiboSettings;
+  }
+
+  // ペアカレ・共通設定は受信データを優先（なければ前回の全体JSONを保持）
+  const paircalStore = (inc.paircalStore && typeof inc.paircalStore === 'object')
+    ? inc.paircalStore
+    : (prevFull.paircalStore || null);
+  const paircalMetaLs = (inc.paircalMetaLs && typeof inc.paircalMetaLs === 'object' && Object.keys(inc.paircalMetaLs).length > 0)
+    ? inc.paircalMetaLs
+    : (prevFull.paircalMetaLs || {});
+  const hubConfig = (inc.hubConfig && typeof inc.hubConfig === 'object')
+    ? inc.hubConfig
+    : (prevFull.hubConfig || null);
+
+  const yutoTxCount = (kakeiboYuto && Array.isArray(kakeiboYuto.transactions)) ? kakeiboYuto.transactions.length : 0;
+  const sayaTxCount = (kakeiboSaya && Array.isArray(kakeiboSaya.transactions)) ? kakeiboSaya.transactions.length : 0;
+  const paircalEventCount = (paircalStore && paircalStore.events && typeof paircalStore.events === 'object')
+    ? Object.keys(paircalStore.events).length
+    : 0;
+
+  const combined = {
+    format: 'ashiato_full_backup_v2',
+    appName: 'あしあと',
+    version: APP_VERSION,
+    exportedAt: savedAtIso,
+    savedAt: savedAtIso,
+    owner: incOwner === 'saya' ? 'saya' : (incOwner === 'yuto' ? 'yuto' : 'all'),
+    includesBothOwners: true,
+    summary: {
+      yutoTxCount: yutoTxCount,
+      sayaTxCount: sayaTxCount,
+      paircalEventCount: paircalEventCount,
+      snapshotDate: jstDateStr
+    },
+    hubConfig: hubConfig,
+    // 2人分の家計簿＆個人設定を完全収録
+    kakeiboYuto: kakeiboYuto,
+    kakeiboSettingsYuto: kakeiboSettingsYuto,
+    personalSettingsYuto: personalSettingsYuto,
+    kakeiboSaya: kakeiboSaya,
+    kakeiboSettingsSaya: kakeiboSettingsSaya,
+    personalSettingsSaya: personalSettingsSaya,
+    // 旧v1復元互換用（操作者の家計簿もトップレベルに保持）
+    kakeiboStore: incOwner === 'saya' ? (kakeiboSaya || kakeiboYuto) : (kakeiboYuto || kakeiboSaya),
+    kakeiboSettings: incOwner === 'saya' ? kakeiboSettingsSaya : kakeiboSettingsYuto,
+    paircalStore: paircalStore,
+    paircalMetaLs: paircalMetaLs,
+    splashMedia: inc.splashMedia || null
+  };
+
+  const jsonStr = JSON.stringify(combined, null, 2);
+  pb_upsertJsonFile_(fullFolder, PB_FULL_LATEST_FILENAME, jsonStr);
+  const dailyName = 'ashiato_backup_all_' + jstDateStr + '.json';
+  pb_upsertJsonFile_(fullFolder, dailyName, jsonStr);
+  pb_pruneOldDailyFiles_(fullFolder, /^ashiato_backup_all_\d{4}-\d{2}-\d{2}\.json$/, PB_MAX_DAILY_SNAPSHOTS);
 
   return {
-    folderName: folder.getName(),
-    folderId: folder.getId(),
-    folderUrl: folder.getUrl(),
-    latestName: latestName,
-    dailyName: dailyName
+    folderName: fullFolder.getName(),
+    folderId: fullFolder.getId(),
+    folderUrl: fullFolder.getUrl(),
+    latestName: PB_FULL_LATEST_FILENAME,
+    dailyName: dailyName,
+    summary: combined.summary,
+    combinedPayload: combined
   };
 }
 
+/**
+ * 毎日 0:00 (JST) 自動実行トリガー登録用
+ */
+function setupMidnightDailyBackupTrigger() {
+  const existing = ScriptApp.getProjectTriggers();
+  let kept = false;
+  for (let i = 0; i < existing.length; i++) {
+    const tr = existing[i];
+    if (tr.getHandlerFunction() === 'runMidnightDailyBackupJob') {
+      if (!kept) {
+        kept = true;
+      } else {
+        try { ScriptApp.deleteTrigger(tr); } catch (ignore) {}
+      }
+    }
+  }
+  if (!kept) {
+    ScriptApp.newTrigger('runMidnightDailyBackupJob')
+      .timeBased()
+      .everyDays(1)
+      .atHour(0)
+      .nearMinute(5)
+      .inTimezone('Asia/Tokyo')
+      .create();
+  }
+  const active = ScriptApp.getProjectTriggers()
+    .filter(function (t) { return t.getHandlerFunction() === 'runMidnightDailyBackupJob'; })
+    .map(function (t) { return { id: t.getUniqueId(), handler: t.getHandlerFunction() }; });
+  return { ok: true, status: 'ok', triggerCount: active.length, triggers: active };
+}
+
+/**
+ * 毎日 0:00 (JST) に自動実行される定期バックアップジョブ
+ * - 01_ゆうと用：最新JSONから日別スナップショット＋月別スプシ＋Geminiレポートを確実更新
+ * - 02_さや用：最新JSONから日別スナップショット＋月別スプシ＋Geminiレポートを確実更新
+ * - 03_アプリ全体のデータ保存：ゆうと＋さや＋ペアカレ統合JSON（日別＋最新）を確実更新
+ */
+function runMidnightDailyBackupJob() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    Logger.log('runMidnightDailyBackupJob: ロック取得失敗のためスキップ');
+    return { ok: false, skipped: true };
+  }
+  try {
+    const now = new Date();
+    const savedAtIso = now.toISOString();
+    const jstDateStr = Utilities.formatDate(now, 'Asia/Tokyo', 'yyyy-MM-dd');
+    const results = {};
+
+    const targets = [
+      { owner: 'yuto', folderId: PB_DEFAULT_FOLDER_YUTO, label: '01_ゆうと用' },
+      { owner: 'saya', folderId: PB_DEFAULT_FOLDER_SAYA, label: '02_さや用' }
+    ];
+
+    for (let i = 0; i < targets.length; i++) {
+      const tg = targets[i];
+      try {
+        const folder = pb_resolveBackupFolder_(tg.label, tg.folderId);
+        const latestObj = pb_readJsonFileSafe_(folder, PB_LATEST_BACKUP_FILENAME);
+        if (latestObj && latestObj.kakeiboStore) {
+          latestObj.owner = tg.owner;
+          const jsonStr = JSON.stringify(latestObj);
+          pb_upsertJsonFile_(folder, PB_DAILY_PREFIX + jstDateStr + '.json', jsonStr);
+          pb_pruneOldDailyFiles_(folder, /^ashiato_personal_\d{4}-\d{2}-\d{2}\.json$/, PB_MAX_DAILY_SNAPSHOTS);
+          const months = pb_syncMonthlySpreadsheets_(folder, latestObj, jstDateStr);
+          const repUpdated = pb_updateGeminiFinanceReportDoc_(folder, latestObj, jstDateStr);
+          results[tg.owner] = { ok: true, months: months, reportUpdated: repUpdated, txCount: pb_countTransactions_(latestObj) };
+        } else {
+          results[tg.owner] = { ok: true, skippedEmpty: true };
+        }
+      } catch (err) {
+        results[tg.owner] = { ok: false, error: String(err && err.message ? err.message : err) };
+      }
+    }
+
+    // 03_アプリ全体のデータ保存へ 2人分統合の日別バックアップを作成
+    try {
+      const fullRes = pb_buildAndSaveCombinedFullAppJson_(null, PB_DEFAULT_FOLDER_FULL_APP, jstDateStr, savedAtIso);
+      results.fullApp = { ok: true, dailyName: fullRes.dailyName, summary: fullRes.summary };
+    } catch (fErr) {
+      results.fullApp = { ok: false, error: String(fErr && fErr.message ? fErr.message : fErr) };
+    }
+
+    Logger.log('runMidnightDailyBackupJob 完了 (' + jstDateStr + '): ' + JSON.stringify(results));
+    return { ok: true, date: jstDateStr, results: results };
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
+  }
+}
+
 function pb_handlePersonalDriveAction_(action, body) {
+  if (action === 'setupMidnightBackupTrigger') {
+    return setupMidnightDailyBackupTrigger();
+  }
+
   const owner = String((body && (body.owner || (body.payload && body.payload.owner))) || 'yuto').toLowerCase() === 'saya' ? 'saya' : 'yuto';
   const folderTarget = String((body && (body.folderTarget || body.folderId || body.folderName)) || '').trim();
   const parsedFolder = pb_parseFolderTarget_(folderTarget, owner);
@@ -6035,6 +6254,58 @@ function pb_handlePersonalDriveAction_(action, body) {
       folderId: folderInfo.getId(),
       folderUrl: folderInfo.getUrl(),
       files: list
+    };
+  }
+
+  if (action === 'listFullAppBackups') {
+    const fullSpec = pb_parseFolderTarget_(String((body && body.fullAppFolderTarget) || PB_DEFAULT_FOLDER_FULL_APP), '');
+    const fullFolder = pb_resolveBackupFolder_(fullSpec.folderName, fullSpec.folderId || PB_DEFAULT_FOLDER_FULL_APP);
+    const list = pb_listFullAppBackupFiles_(fullFolder);
+    return {
+      ok: true,
+      status: 'ok',
+      action: action,
+      version: APP_VERSION,
+      folderName: fullFolder.getName(),
+      folderId: fullFolder.getId(),
+      folderUrl: fullFolder.getUrl(),
+      files: list
+    };
+  }
+
+  if (action === 'loadFullAppBackupJson') {
+    const fullSpec = pb_parseFolderTarget_(String((body && body.fullAppFolderTarget) || PB_DEFAULT_FOLDER_FULL_APP), '');
+    const fullFolder = pb_resolveBackupFolder_(fullSpec.folderName, fullSpec.folderId || PB_DEFAULT_FOLDER_FULL_APP);
+    const allowedFiles = pb_listFullAppBackupFiles_(fullFolder);
+    const targetFileId = String((body && body.fileId) || '').trim();
+    let targetFile = null;
+    if (targetFileId) {
+      const isAllowed = allowedFiles.some(function (it) { return it.fileId === targetFileId; });
+      if (!isAllowed) {
+        return { ok: false, status: 'error', error: '指定された全体バックアップファイルが見つかりません。' };
+      }
+      targetFile = DriveApp.getFileById(targetFileId);
+      if (targetFile && targetFile.isTrashed()) targetFile = null;
+    } else {
+      targetFile = pb_findFileByExactName_(fullFolder, PB_FULL_LATEST_FILENAME);
+      if (!targetFile && allowedFiles.length > 0) {
+        targetFile = DriveApp.getFileById(allowedFiles[0].fileId);
+      }
+    }
+    if (!targetFile) {
+      return { ok: true, status: 'ok', found: false, folderName: fullFolder.getName(), payload: null };
+    }
+    const parsedPayload = JSON.parse(targetFile.getBlob().getDataAsString('UTF-8'));
+    return {
+      ok: true,
+      status: 'ok',
+      found: true,
+      fileId: targetFile.getId(),
+      fileName: targetFile.getName(),
+      updatedAt: targetFile.getLastUpdated().toISOString(),
+      folderName: fullFolder.getName(),
+      folderUrl: fullFolder.getUrl(),
+      payload: parsedPayload
     };
   }
 
@@ -6096,18 +6367,45 @@ function pb_handlePersonalDriveAction_(action, body) {
       if (!fullPayload || typeof fullPayload !== 'object') {
         return { ok: false, status: 'error', error: '全体バックアップJSONが空です。' };
       }
-      const savedFull = pb_saveFullAppJsonToFolder_(
+      // 先に操作者本人の個人フォルダ（01_ゆうと用 / 02_さや用）にも最新家計簿を反映しておく
+      const incOwner = String(fullPayload.owner || owner).toLowerCase() === 'saya' ? 'saya' : 'yuto';
+      if (fullPayload.kakeiboStore && Array.isArray(fullPayload.kakeiboStore.accounts) && fullPayload.kakeiboStore.transactions && fullPayload.kakeiboStore.transactions.length > 0) {
+        try {
+          const ownFolder = pb_resolveBackupFolder_(incOwner === 'saya' ? '02_さや用' : '01_ゆうと用', pb_defaultFolderIdForOwner_(incOwner));
+          const personalSnap = {
+            format: 'ashiato_personal_drive_backup_v1',
+            appName: 'あしあと',
+            version: APP_VERSION,
+            owner: incOwner,
+            savedAt: savedAtIso,
+            kakeiboStore: fullPayload.kakeiboStore,
+            kakeiboSettings: fullPayload.kakeiboSettings || {},
+            personalSettings: fullPayload.hubConfig || null
+          };
+          pb_upsertJsonFile_(ownFolder, PB_LATEST_BACKUP_FILENAME, JSON.stringify(personalSnap));
+        } catch (ignore) {}
+      }
+
+      const savedFull = pb_buildAndSaveCombinedFullAppJson_(
         fullPayload,
         (body && body.fullAppFolderTarget) || PB_DEFAULT_FOLDER_FULL_APP,
         jstDateStr,
-        String((body && body.filename) || '')
+        savedAtIso
       );
       return {
         ok: true,
         status: 'ok',
         version: APP_VERSION,
         savedAt: savedAtIso,
-        fullBackup: savedFull
+        fullBackup: {
+          folderName: savedFull.folderName,
+          folderId: savedFull.folderId,
+          folderUrl: savedFull.folderUrl,
+          latestName: savedFull.latestName,
+          dailyName: savedFull.dailyName,
+          summary: savedFull.summary
+        },
+        combinedPayload: Boolean(body && body.returnCombined) ? savedFull.combinedPayload : undefined
       };
     }
 
@@ -6171,16 +6469,24 @@ function pb_handlePersonalDriveAction_(action, body) {
       }
     }
 
-    // 同時に「03_アプリ全体のデータ保存」へ全体JSONも保存
+    // 同時に「03_アプリ全体のデータ保存」へ 2人分統合の全体JSONも自動保存
     let fullBackupInfo = null;
     if (body && body.fullAppPayload && typeof body.fullAppPayload === 'object') {
       try {
-        fullBackupInfo = pb_saveFullAppJsonToFolder_(
+        const savedFull = pb_buildAndSaveCombinedFullAppJson_(
           body.fullAppPayload,
           body.fullAppFolderTarget || PB_DEFAULT_FOLDER_FULL_APP,
           jstDateStr,
-          ''
+          savedAtIso
         );
+        fullBackupInfo = {
+          folderName: savedFull.folderName,
+          folderId: savedFull.folderId,
+          folderUrl: savedFull.folderUrl,
+          latestName: savedFull.latestName,
+          dailyName: savedFull.dailyName,
+          summary: savedFull.summary
+        };
       } catch (fullErr) {
         const fMsg = '全体JSON保存スキップ: ' + String(fullErr && fullErr.message ? fullErr.message : fullErr);
         exportWarning = exportWarning ? (exportWarning + ' / ' + fMsg) : fMsg;
