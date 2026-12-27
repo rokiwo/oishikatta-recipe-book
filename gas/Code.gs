@@ -920,9 +920,43 @@ function getInventoryJoined_() {
 
 /**
  * テキスト（ToDoタスク名・レシピ材料名等）を定番食材マスタと照合
- * 1. 完全一致を最優先
- * 2. 部分一致は長いキーワード優先（誤爆防止）
+ * 【誤爆防止の3段構造】
+ * 1. 産地・容量・価格などのノイズを落とした本体名／完全一致を最優先
+ * 2. 加工品サフィックス（〜油/〜粉/〜酢/〜缶/〜ジャム/〜ソース/〜ケチャップ/〜カマ等）＆複合語プレフィックス（焼き〜/切り干し〜/ピーナッツ〜等）を構造的にブロック
+ * 3. 2文字以下の短い食材名（ねぎ/ごま/ぱん/そば/かに/もも等）は単語途中の埋もれ一致を禁止
  */
+const FOOD_NOISE_ORIGIN_PROMO_RE_ = /(?:北海道|東北|関東|関西|九州|四国|沖縄|青森県?|岩手県?|秋田県?|宮城県?|山形県?|福島県?|茨城県?|栃木県?|群馬県?|埼玉県?|千葉県?|東京都?|神奈川県?|新潟県?|長野県?|山梨県?|静岡県?|愛知県?|岐阜県?|三重県?|富山県?|石川県?|福井県?|滋賀県?|京都府?|大阪府?|兵庫県?|奈良県?|和歌山県?|鳥取県?|島根県?|岡山県?|広島県?|山口県?|徳島県?|香川県?|愛媛県?|高知県?|福岡県?|佐賀県?|長崎県?|熊本県?|大分県?|宮崎県?|鹿児島県?|国内|国産?|地元|県)産|徳用袋|お徳用|徳用|大袋|小袋|特売品?|お買い得|お買得|タイムセール|限定品?|特選|厳選|新鮮|有機|オーガニック|無添加|おいしい|各種|ファミリーパック|バリューパック/g;
+const FOOD_QTY_PRICE_RE_ = /(?:[¥￥]\s*[\d,]+|[\d,]+\s*円|\d+\s*%\s*(?:off|OFF|オフ|引|引き)|(?:\d+(?:\.\d+)?|\d+\s*[〜～\-~]\s*\d+)\s*(?:kg|g|ml|l|cc|個|本|袋|束|玉|枚|パック|ネット|食入り?|丁|切れ?|尾|匹|株|房|缶|瓶|箱|ケース|セット|人前|人分|入り|入))/gi;
+
+const PROCESSED_FOOD_SUFFIX_RE_ = /^(?:油|あぶら|おいる|オイル|酢|す|ず|じゅーす|ジュース|汁|じる|つゆ|たれ|だれ|のたれ|の素|のもと|そーす|ソース|けちゃっぷ|ケチャップ|どれっしんぐ|ドレッシング|まよねーず|マヨネーズ|じゃむ|ジャム|ぺーすと|ペースト|ぴゅーれ|ピューレ|みそ|味噌|しょうゆ|醤油|しお|塩|さとう|砂糖|みりん|酒|さけ|粉|こ|ぱうだー|パウダー|るー|ルー|すーぷ|スープ|缶|かん|瓶|びん|ふりかけ|だし|出汁|えきす|エキス|がら|ガラ|ぱん|パン|ろーる|ロール|けーき|ケーキ|ぜりー|ゼリー|ぷりん|プリン|あいす|アイス|ちょこ|チョコ|くっきー|クッキー|ちっぷす|チップス|せんべい|もち|餅|かま|カマ|かまぼこ|ちくわ|はんぺん|はむ|ハム|そーせーじ|ソーセージ|べーこん|ベーコン|ふらい|フライ|かつ|カツ|てんぷら|天ぷら|焼き|やき|揚げ|あげ|炒め|いため|煮|に|蒸し|むし|漬け|づけ|あえ|和え|さらだ|サラダ|どん|丼|めし|飯|ご飯|ごはん|おにぎり|かれー|カレー|しちゅー|シチュー|ぐらたん|グラタン|ぴざ|ピザ|ぱすた|パスタ|らーめん|ラーメン|うどん|そば|蕎麦|ぎょうざ|餃子|しゅうまい|焼売|まん|饅|ぶ|麩|こんぶ|昆布|こうじ|麹|こしょう|胡椒|ばたー|バター|ちーず|チーズ|くりーむ|クリーム|みるく|ミルク|にゅう|乳|とうにゅう|豆乳|なっとう|納豆|とうふ|豆腐|たまご|卵|味|あじ|風味|ふうみ|風|ふう|麦|むぎ|豆|まめ)/;
+const COMPOUND_FOOD_PREFIX_END_RE_ = /(?:焼き|やき|揚げ|あげ|炒め|いため|煮|蒸し|むし|切り干し|きりぼし|かいわれ|乾燥|かんそう|甘|あま|塩|しお|辛|から|味付|あじつけ|中華|ちゅうか|和風|わふう|洋風|ようふう|韓国|かんこく|油|あぶら|ごま|胡麻|ぽん|ポン|すし|寿司|ぴーなっつ|ピーナッツ|くりーむ|クリーム|ちーず|チーズ|ばたー|バター|お好み|おこのみ|うすたー|ウスター|おいすたー|オイスター|とんかつ|ほわいと|ホワイト|中濃|ちゅうのう|濃厚|のうこう|なっとう|納豆|たま|玉|さつま|じゃが|さと|ながいも|やまいも|たこ|いか|えび|かに|さば|とり|鶏|ぶた|豚|ぎゅう|牛|とまと|トマト|りんご|いちご|みかん|ぶどう|れもん|ばなな|ちょこ|まっちゃ|抹茶|こーひー|みるく|豆乳|とうにゅう)$/;
+const SAFE_SHORT_FOOD_PREFIX_RE_ = /^(?:新|しん|生|なま|長|なが|白|しろ|青|あお|赤|あか|黒|くろ|小|こ|大|おお|若|わか|丸|まる|本|ほん|早|はや|食|しょく|料理|りょうり|合わせ|あわせ|無塩|有塩|減塩|天然|純)$/;
+
+function cleanDisplayFoodName_(raw) {
+  let s = String(raw || '')
+    .replace(/^(?:🛒|🛍️?|✅|☑️)\s*/g, '')
+    .replace(/[🛒🛍\uFE0F]/g, '')
+    .replace(/[（(][^）)]*[）)]/g, ' ')
+    .replace(/[【\[][^】\]]*[】\]]/g, ' ')
+    .replace(FOOD_QTY_PRICE_RE_, ' ')
+    .replace(FOOD_NOISE_ORIGIN_PROMO_RE_, ' ')
+    .replace(/[\s\u3000]+/g, ' ')
+    .trim();
+  return s.length >= 2 ? s : String(raw || '').trim();
+}
+
+function stripFoodNoiseForMatch_(raw) {
+  return String(raw || '')
+    .replace(/^(?:🛒|🛍️?|✅|☑️)\s*/g, '')
+    .replace(/[🛒🛍\uFE0F]/g, '')
+    .replace(/[（(][^）)]*[）)]/g, ' ')
+    .replace(/[【\[][^】\]]*[】\]]/g, ' ')
+    .replace(FOOD_QTY_PRICE_RE_, ' ')
+    .replace(FOOD_NOISE_ORIGIN_PROMO_RE_, ' ')
+    .replace(/[\s\u3000・、,／/!！?？「」『』]+/g, ' ')
+    .trim();
+}
+
 function canonicalizeFoodNorm_(norm) {
   return String(norm || '')
     .replace(/玉葱|玉ねぎ|タマネギ/g, 'たまねぎ')
@@ -950,9 +984,12 @@ function canonicalizeFoodNorm_(norm) {
 
 function isFalseFoodSubstringMatch_(targetCanon, kwCanon) {
   if (!targetCanon || !kwCanon || targetCanon === kwCanon) return false;
-  // 玉ねぎ系 ↔ ねぎ系 は完全に別食材（たまねぎの中に「ねぎ」が含まれる誤爆を防止）
+  // 玉ねぎ系 ↔ ねぎ系 は完全に別食材
   if (targetCanon.indexOf('たまねぎ') !== -1 && (kwCanon === 'ねぎ' || kwCanon === 'ながねぎ' || kwCanon === 'あおねぎ' || kwCanon === 'しろねぎ' || kwCanon === 'こねぎ')) return true;
   if (kwCanon.indexOf('たまねぎ') !== -1 && targetCanon === 'ねぎ') return true;
+  // 青のり ↔ のり / 生ハム ↔ ハム
+  if ((targetCanon.indexOf('あおのり') !== -1 || targetCanon.indexOf('青のり') !== -1) && kwCanon === 'のり') return true;
+  if ((targetCanon.indexOf('なまはむ') !== -1 || targetCanon.indexOf('生はむ') !== -1) && kwCanon === 'はむ') return true;
   // ごま油 ↔ ごま・油
   if (targetCanon.indexOf('ごまあぶら') !== -1 && (kwCanon === 'ごま' || kwCanon === 'あぶら' || kwCanon === '油')) return true;
   // パン粉 ↔ パン / 米粉 ↔ 米
@@ -960,9 +997,8 @@ function isFalseFoodSubstringMatch_(targetCanon, kwCanon) {
   if (targetCanon.indexOf('こめこ') !== -1 && (kwCanon === 'こめ' || kwCanon === '米')) return true;
   // 切り干し大根・かいわれ大根 ↔ 大根
   if ((targetCanon.indexOf('きりぼし') !== -1 || targetCanon.indexOf('かいわれ') !== -1) && kwCanon === 'だいこん') return true;
-  // 油揚げ ↔ 油
+  // 油揚げ ↔ 油 / 甘酒 ↔ 酒 / 塩昆布・塩麹・塩こしょう ↔ 塩
   if (targetCanon.indexOf('あぶらあげ') !== -1 && (kwCanon === 'あぶら' || kwCanon === '油')) return true;
-  // 甘酒 ↔ 酒 / 塩昆布・塩麹・塩こしょう ↔ 塩
   if (targetCanon.indexOf('あまざけ') !== -1 && (kwCanon === 'さけ' || kwCanon === '酒')) return true;
   if ((targetCanon.indexOf('しおこんぶ') !== -1 || targetCanon.indexOf('しおこうじ') !== -1 || targetCanon.indexOf('しおこしょう') !== -1) && (kwCanon === 'しお' || kwCanon === '塩')) return true;
   // 牛乳 ↔ 牛肉 / 鶏ガラスープ ↔ 鶏肉
@@ -971,23 +1007,99 @@ function isFalseFoodSubstringMatch_(targetCanon, kwCanon) {
   return false;
 }
 
+/**
+ * 構造的な部分一致ガード
+ * - 加工品サフィックス（〜油/〜粉/〜酢/〜缶/〜ジャム/〜ソース/〜ケチャップ/〜カマ等）を自動遮断
+ * - 複合語プレフィックス（焼き〜/ピーナッツ〜/クリーム〜/切り干し〜等）を自動遮断
+ * - 2文字以下の短い食材名は単語途中の埋もれ一致を全面禁止（安全な生鮮接頭語のみ許可）
+ */
+function isValidFoodSubstringMatch_(targetCanon, kwCanon) {
+  if (!targetCanon || !kwCanon) return false;
+  if (targetCanon === kwCanon) return true;
+  if (kwCanon.length < 2) return false;
+  if (isFalseFoodSubstringMatch_(targetCanon, kwCanon)) return false;
+
+  const idx = targetCanon.indexOf(kwCanon);
+  if (idx === -1) return false;
+
+  const prefix = targetCanon.slice(0, idx);
+  const suffix = targetCanon.slice(idx + kwCanon.length);
+
+  // 1. 後ろに加工品・別料理の語が付く場合は誤爆（例: トマトケチャップ≠トマト、カニカマ≠カニ、りんご酢≠りんご、バターロール≠バター、ちくわぶ≠ちくわ）
+  if (suffix && PROCESSED_FOOD_SUFFIX_RE_.test(suffix)) {
+    return false;
+  }
+
+  // 2. 直前に別の食材名・調理法が付く複合語は誤爆（例: 焼きそば≠そば、ピーナッツバター≠バター、クリームチーズ≠チーズ、オイスターソース≠ソース）
+  if (prefix && COMPOUND_FOOD_PREFIX_END_RE_.test(prefix)) {
+    return false;
+  }
+
+  // 3. 2文字以下の短い語（ねぎ/ごま/ぱん/そば/かに/たこ/もも/かき/なし/いも等）は埋もれ一致を禁止
+  //    後ろに何か付いている場合（例: もも肉→もも、かき揚げ→かき、もち麦→もち）や、安全な接頭語以外が付く場合をすべて遮断
+  if (kwCanon.length <= 2) {
+    if (suffix) return false;
+    if (prefix && !SAFE_SHORT_FOOD_PREFIX_RE_.test(prefix)) return false;
+  }
+
+  return true;
+}
+
 function matchIngredientByText_(text, masterItems) {
-  const normalized = canonicalizeFoodNorm_(normalizeText_(text));
-  if (!normalized) return null;
+  const fullCanon = canonicalizeFoodNorm_(normalizeText_(text));
+  if (!fullCanon) return null;
+
+  const stripped = stripFoodNoiseForMatch_(text);
+  const coreCanon = canonicalizeFoodNorm_(normalizeText_(stripped)) || fullCanon;
+  const rawTokens = stripped ? stripped.split(' ').filter(Boolean) : [];
+  const coreTokens = rawTokens
+    .map(function (t) { return canonicalizeFoodNorm_(normalizeText_(t)); })
+    .filter(Boolean);
 
   const list = masterItems || getMasterItems_();
 
-  // 1. 完全一致（漢字・かな揺れ吸収）
+  // 1. 完全一致（元文字列 または 産地・容量除去後の本体名と一致）
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     for (let j = 0; j < item.keywords.length; j++) {
-      if (canonicalizeFoodNorm_(normalizeText_(item.keywords[j])) === normalized) {
+      const kw = canonicalizeFoodNorm_(normalizeText_(item.keywords[j]));
+      if (!kw) continue;
+      if (kw === fullCanon || kw === coreCanon) {
         return item;
       }
     }
   }
 
-  // 2. 部分一致（誤爆ペア除外・キーワード長降順）
+  // 2. 単独トークン一致（スペース区切りに独立して含まれ、かつ本体全体でも加工品・複合語ガードを通過する場合）
+  if (coreTokens.length >= 2) {
+    let bestTokMatch = null;
+    let bestTokLen = 0;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      for (let j = 0; j < item.keywords.length; j++) {
+        const kw = canonicalizeFoodNorm_(normalizeText_(item.keywords[j]));
+        if (!kw) continue;
+        if (coreTokens.indexOf(kw) !== -1) {
+          // 例: "トマト ケチャップ" のようにスペース区切りでも加工品複合語になっていないかチェック
+          if (kw.length >= 2 && !isValidFoodSubstringMatch_(coreCanon, kw)) continue;
+          if (kw.length === 1 && !/^(?:酢|塩|酒|卵|米|油)$/.test(kw)) continue;
+          if (kw.length === 1 && coreCanon.length > kw.length) {
+            const idx1 = coreCanon.indexOf(kw);
+            const pre1 = idx1 >= 0 ? coreCanon.slice(0, idx1) : '';
+            const suf1 = idx1 >= 0 ? coreCanon.slice(idx1 + 1) : '';
+            if ((suf1 && PROCESSED_FOOD_SUFFIX_RE_.test(suf1)) || (pre1 && COMPOUND_FOOD_PREFIX_END_RE_.test(pre1))) continue;
+          }
+          if (kw.length > bestTokLen) {
+            bestTokMatch = item;
+            bestTokLen = kw.length;
+          }
+        }
+      }
+    }
+    if (bestTokMatch) return bestTokMatch;
+  }
+
+  // 3. 構造ガード付き部分一致（長いキーワード優先）
   let bestMatch = null;
   let bestLen = 0;
   for (let i = 0; i < list.length; i++) {
@@ -995,8 +1107,7 @@ function matchIngredientByText_(text, masterItems) {
     for (let j = 0; j < item.keywords.length; j++) {
       const kw = canonicalizeFoodNorm_(normalizeText_(item.keywords[j]));
       if (!kw || kw.length < 2) continue;
-      if (isFalseFoodSubstringMatch_(normalized, kw)) continue;
-      if (normalized.indexOf(kw) !== -1 && kw.length > bestLen) {
+      if (isValidFoodSubstringMatch_(coreCanon, kw) && kw.length > bestLen) {
         bestMatch = item;
         bestLen = kw.length;
       }
@@ -1743,7 +1854,8 @@ function completeTaskAndSyncStock_(taskId, fallbackTitle, listId) {
       completedAt
     );
   } else if (cleanTitle && !NON_FOOD_TASK_RE.test(cleanTitle)) {
-    const addedRes = addMasterItem_(cleanTitle, normalizeMasterCategory_('', cleanTitle), '', true);
+    const displayName = cleanDisplayFoodName_(cleanTitle);
+    const addedRes = addMasterItem_(displayName, normalizeMasterCategory_('', displayName), '', true);
     if (addedRes && addedRes.item) {
       autoCreatedItem = addedRes.item;
       stockResult = { updated: [addedRes.item] };
@@ -1787,8 +1899,9 @@ function syncShoppingTaskCompleted_(rawTitle, taskId, listId) {
     bulkSetStockStatus_([{ ingredientId: matched.id, status: STOCK_STATUS.IN_STOCK, updatedAt: now }], now);
     targetItem = { id: matched.id, name: matched.name, category: matched.category };
   } else {
-    const inferredCat = normalizeMasterCategory_('', cleanTitle);
-    const addedRes = addMasterItem_(cleanTitle, inferredCat, '', true);
+    const displayName = cleanDisplayFoodName_(cleanTitle);
+    const inferredCat = normalizeMasterCategory_('', displayName);
+    const addedRes = addMasterItem_(displayName, inferredCat, '', true);
     if (addedRes && addedRes.item) {
       targetItem = { id: addedRes.item.id, name: addedRes.item.name, category: addedRes.item.category };
       autoCreated = Boolean(addedRes.added);
@@ -1867,7 +1980,8 @@ function bulkCompleteTasksAndSyncStock_(items) {
           updatedAt: now
         });
       } else if (cleanT && !NON_FOOD_TASK_RE.test(cleanT)) {
-        const addedRes = addMasterItem_(cleanT, normalizeMasterCategory_('', cleanT), '', true);
+        const displayName = cleanDisplayFoodName_(cleanT);
+        const addedRes = addMasterItem_(displayName, normalizeMasterCategory_('', displayName), '', true);
         if (addedRes && addedRes.item && !addedRes.added) {
           stockUpdates.push({
             ingredientId: addedRes.item.id,
